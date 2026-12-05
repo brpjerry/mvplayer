@@ -25,20 +25,21 @@ failing use **Settings → Library → Update yt-dlp** to fetch the latest versi
 
 ## Install (Arch Linux)
 
-Packages are built by CI for every tagged release. Add the release feed to
-`/etc/pacman.conf` and install as usual:
-
-```ini
-[mvplayer]
-SigLevel = Optional TrustAll
-Server = https://github.com/brpjerry/mvplayer/releases/latest/download
-```
+Packages are built by CI for every tagged release and attached to the
+[GitHub release](https://github.com/brpjerry/mvplayer/releases/latest)
+alongside a unified `SHA256SUMS` file. Download the `.pkg.tar.zst` package
+and `SHA256SUMS`, verify the checksum, and install it with `pacman -U`:
 
 ```sh
-sudo pacman -Sy mvplayer
+sha256sum -c --ignore-missing SHA256SUMS
+sudo pacman -U mvplayer-*.pkg.tar.zst
 ```
 
-Or build the package yourself from `packaging/PKGBUILD` with `makepkg -si`.
+If you host your own signed LAN pacman repository, verify `SHA256SUMS` before
+adding the downloaded package to it.
+
+Or build the package yourself from `packaging/arch/PKGBUILD` with `ci/makepkg.sh`
+(or `brpjerry/workflows`'s `arch_build.sh`).
 
 ## Build from source
 

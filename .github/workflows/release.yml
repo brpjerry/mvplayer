@@ -1,96 +1,87 @@
 name: Release
 
-# Pushing a tag like v0.1.0 builds the pacman package for that tag and
-# publishes it, with a pacman repository database, as a GitHub release.
-# The "latest/download" URL of the releases then works as a pacman Server.
-# The Windows installer is built for the same tag and added to the release.
-# Running it by hand builds everything as a rehearsal without publishing.
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (e.g. v0.3.2 or v0.3.2-2)
+        required: true
+        type: string
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  release:
+  preflight:
     runs-on: ubuntu-24.04
-    container: archlinux:base-devel
+    timeout-minutes: 5
+    outputs:
+      tag: ${{ steps.preflight.outputs.tag }}
+      commit: ${{ steps.preflight.outputs.commit }}
+      version: ${{ steps.preflight.outputs.version }}
+      pkgver: ${{ steps.preflight.outputs.pkgver }}
+      pkgrel: ${{ steps.preflight.outputs.pkgrel }}
+      arch-only: ${{ steps.preflight.outputs.arch-only }}
+      prerelease: ${{ steps.preflight.outputs.prerelease }}
+      notes-file: ${{ steps.preflight.outputs.notes-file }}
     steps:
-      - name: Install dependencies
-        run: |
-          pacman -Sy --noconfirm archlinux-keyring
-          pacman -Syu --noconfirm git cmake ninja qt6-base qt6-declarative qt6-shadertools \
-            openssl mpv libpulse taglib chromaprint ffmpeg yt-dlp github-cli
-      - uses: actions/checkout@v7
-      - name: Build the pacman package
-        # A tag sets the version; a manual run builds the PKGBUILD's own.
-        run: |
-          case "$GITHUB_REF" in
-            refs/tags/v*) ci/makepkg.sh "${GITHUB_REF_NAME#v}" ;;
-            *) ci/makepkg.sh ;;
-          esac
-      - name: Build the repository database
-        working-directory: packaging
-        run: |
-          repo-add mvplayer.db.tar.gz *.pkg.tar.zst
-          # repo-add leaves "mvplayer.db" and "mvplayer.files" (the names
-          # pacman fetches) as symlinks; release assets must be real files.
-          cp --remove-destination "$(readlink -f mvplayer.db)" mvplayer.db
-          cp --remove-destination "$(readlink -f mvplayer.files)" mvplayer.files
-          ls -l
-      - name: Publish the release
-        if: startsWith(github.ref, 'refs/tags/')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          gh release create "$GITHUB_REF_NAME" --generate-notes --title "MV Player $GITHUB_REF_NAME" \
-            packaging/*.pkg.tar.zst packaging/mvplayer.db packaging/mvplayer.db.tar.gz \
-            packaging/mvplayer.files packaging/mvplayer.files.tar.gz
-      - uses: actions/upload-artifact@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          name: pacman-package
-          path: |
-            packaging/*.pkg.tar.zst
-            packaging/mvplayer.db*
-            packaging/mvplayer.files*
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          persist-credentials: false
+      - name: Preflight
+        id: preflight
+        uses: brpjerry/workflows/actions/preflight@087c3641dcdb1bdb30f7f7c556433b45c75442eb
+        with:
+          tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          manifest-path: CMakeLists.txt
+          manifest-format: cmake-mv
+          pkgbuild-path: packaging/arch/PKGBUILD
+          allow-pkgrel-override: 'true'
 
-  windows:
-    # The release has to exist before the installer can be attached to it.
-    needs: release
-    runs-on: windows-2025
-    defaults:
-      run:
-        shell: msys2 {0}
+  build:
+    needs: preflight
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.preflight.outputs.commit }}
+      pkgver: ${{ needs.preflight.outputs.pkgver }}
+      pkgrel: ${{ needs.preflight.outputs.pkgrel }}
+      arch-only: ${{ needs.preflight.outputs.arch-only == 'true' }}
+      release-mode: true
+
+  publish:
+    needs: [preflight, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-${{ needs.preflight.outputs.tag }}
+      cancel-in-progress: false
     steps:
-      - uses: msys2/setup-msys2@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          msystem: UCRT64
-          update: true
-          install: git
-          pacboy: >-
-            gcc:p cmake:p ninja:p pkgconf:p qt6-base:p qt6-declarative:p qt6-shadertools:p
-            openssl:p mpv:p taglib:p chromaprint:p ffmpeg:p ntldd:p python:p
-      - uses: actions/checkout@v7
-      - name: Install Inno Setup
-        shell: pwsh
-        run: choco install innosetup --no-progress -y
-      - name: Build the installer
-        # A tag sets the version; a manual run builds CMakeLists.txt's own.
-        run: |
-          case "$GITHUB_REF" in
-            refs/tags/v*) ci/winpkg.sh "${GITHUB_REF_NAME#v}" ;;
-            *) ci/winpkg.sh ;;
-          esac
-      - name: Add the installer to the release
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" packaging/windows/out/*-setup.exe
-      - uses: actions/upload-artifact@v7
+          ref: ${{ needs.preflight.outputs.commit }}
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: windows-installer
-          path: packaging/windows/out/*-setup.exe
+          name: release-arch
+          path: dist
+      - if: ${{ needs.preflight.outputs.arch-only != 'true' }}
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-windows
+          path: dist
+      - name: Publish release
+        uses: brpjerry/workflows/actions/publish-release@087c3641dcdb1bdb30f7f7c556433b45c75442eb
+        with:
+          tag: ${{ needs.preflight.outputs.tag }}
+          commit: ${{ needs.preflight.outputs.commit }}
+          title: MV Player ${{ needs.preflight.outputs.tag }}
+          files-dir: dist
+          notes-file: ${{ needs.preflight.outputs.notes-file }}
+          prerelease: ${{ needs.preflight.outputs.prerelease }}
+          mark-latest: ${{ needs.preflight.outputs.arch-only != 'true' }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}

@@ -4,19 +4,63 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Git ref or commit SHA to build and test.
+        type: string
+        default: ''
+      pkgver:
+        description: Optional Arch PKGBUILD pkgver and Windows version override.
+        type: string
+        default: ''
+      pkgrel:
+        description: Optional Arch PKGBUILD pkgrel override.
+        type: string
+        default: ''
+      arch-only:
+        description: Skip Windows packaging (used for Arch-only pkgrel rebuilds).
+        type: boolean
+        default: false
+      release-mode:
+        description: Upload artifacts under release-* names for publish-release.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ inputs.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  build:
-    name: build
+  linux-test:
+    name: linux-test
     runs-on: ubuntu-24.04
     container: archlinux:base-devel
+    timeout-minutes: 30
     steps:
       - name: Install dependencies
         run: |
           pacman -Sy --noconfirm archlinux-keyring
           pacman -Syu --noconfirm git cmake ninja qt6-base qt6-declarative qt6-shadertools \
-            openssl mpv libpulse taglib chromaprint ffmpeg yt-dlp python
-      - uses: actions/checkout@v7
+            openssl mpv libpulse taglib chromaprint ffmpeg yt-dlp python curl
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Check version sync
+        env:
+          INPUT_MANIFEST_PATH: CMakeLists.txt
+          INPUT_MANIFEST_FORMAT: cmake-mv
+          INPUT_PKGBUILD_PATH: packaging/arch/PKGBUILD
+        run: |
+          curl -fsSL --retry 3 --retry-delay 2 \
+            https://raw.githubusercontent.com/brpjerry/workflows/087c3641dcdb1bdb30f7f7c556433b45c75442eb/scripts/preflight.py \
+            -o "$RUNNER_TEMP/preflight.py"
+          python3 "$RUNNER_TEMP/preflight.py" --check-sync
       - name: Configure and build
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -24,32 +68,46 @@ jobs:
       - name: Smoke test (alignment, muxing, binaries)
         run: ci/smoke.sh build
 
-  package:
-    name: package
+  arch-package:
+    name: arch-package
     runs-on: ubuntu-24.04
-    container: archlinux:base-devel
+    timeout-minutes: 30
     steps:
-      - name: Install dependencies
-        run: |
-          pacman -Sy --noconfirm archlinux-keyring
-          pacman -Syu --noconfirm git cmake ninja qt6-base qt6-declarative qt6-shadertools \
-            openssl mpv libpulse taglib chromaprint ffmpeg yt-dlp
-      - uses: actions/checkout@v7
-      - name: Build the pacman package from this tree
-        run: ci/makepkg.sh
-      - uses: actions/upload-artifact@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          name: pacman-package
-          path: packaging/*.pkg.tar.zst
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+      - name: Build Arch Linux package
+        uses: brpjerry/workflows/actions/arch-build@087c3641dcdb1bdb30f7f7c556433b45c75442eb
+        with:
+          pkgbuild-dir: packaging/arch
+          output-dir: dist
+          source-mode: archive
+          pkgver: ${{ inputs.pkgver }}
+          pkgrel: ${{ inputs.pkgrel }}
+      - name: Verify Arch Linux package
+        uses: brpjerry/workflows/actions/arch-check@087c3641dcdb1bdb30f7f7c556433b45c75442eb
+        with:
+          packages-dir: dist
+          check-script: packaging/arch/check.sh
+          check-source-revision: 'true'
+          check-license: 'false'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ${{ inputs.release-mode && 'release-arch' || 'ci-arch' }}
+          path: dist/*.pkg.tar.zst
+          if-no-files-found: error
 
-  windows:
-    name: windows
+  windows-package:
+    name: windows-package
+    if: ${{ !inputs.arch-only }}
     runs-on: windows-2025
+    timeout-minutes: 45
     defaults:
       run:
         shell: msys2 {0}
     steps:
-      - uses: msys2/setup-msys2@v2
+      - uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c # v2
         with:
           msystem: UCRT64
           update: true
@@ -57,10 +115,19 @@ jobs:
           pacboy: >-
             gcc:p cmake:p ninja:p pkgconf:p qt6-base:p qt6-declarative:p qt6-shadertools:p
             openssl:p mpv:p taglib:p chromaprint:p ffmpeg:p ntldd:p python:p
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
       - name: Configure and build
+        env:
+          PKGVER: ${{ inputs.pkgver }}
         run: |
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake_args=(-S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release)
+          if [[ -n "$PKGVER" ]]; then
+            cmake_args+=("-DMV_VERSION=$PKGVER")
+          fi
+          cmake "${cmake_args[@]}"
           cmake --build build
       - name: Smoke test (alignment, muxing, binaries)
         run: ci/smoke.sh build
@@ -68,8 +135,16 @@ jobs:
         shell: pwsh
         run: choco install innosetup --no-progress -y
       - name: Build the installer from this tree
-        run: ci/winpkg.sh
-      - uses: actions/upload-artifact@v7
+        env:
+          PKGVER: ${{ inputs.pkgver }}
+        run: |
+          if [[ -n "$PKGVER" ]]; then
+            ci/winpkg.sh "$PKGVER"
+          else
+            ci/winpkg.sh
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: windows-installer
+          name: ${{ inputs.release-mode && 'release-windows' || 'ci-windows' }}
           path: packaging/windows/out/*-setup.exe
+          if-no-files-found: error
