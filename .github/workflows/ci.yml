@@ -8,7 +8,7 @@ on:
   workflow_call:
     inputs:
       ref:
-        description: Git ref or commit SHA to build and test.
+        description: Full commit SHA to build and test (defaults to the event revision).
         type: string
         default: ''
       pkgver:
@@ -32,7 +32,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ inputs.ref || github.ref }}
+  group: ci-${{ github.event_name }}-${{ inputs.release-mode && github.run_id || inputs.ref || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -137,12 +137,7 @@ jobs:
       - name: Build the installer from this tree
         env:
           PKGVER: ${{ inputs.pkgver }}
-        run: |
-          if [[ -n "$PKGVER" ]]; then
-            ci/winpkg.sh "$PKGVER"
-          else
-            ci/winpkg.sh
-          fi
+        run: ci/winpkg.sh "$PKGVER"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ${{ inputs.release-mode && 'release-windows' || 'ci-windows' }}

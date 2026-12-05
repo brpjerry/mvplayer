@@ -1,6 +1,7 @@
 # build output
 build/
 build-*/
+/dist/
 .cache/
 
 # local test library (large media)
@@ -8,11 +9,11 @@ testdata/
 *.part.mkv
 
 # makepkg output
-packaging/arch/src/
-packaging/arch/pkg/
+packaging/**/src/
+packaging/**/pkg/
 packaging/arch/source.tar
-packaging/arch/*.tar.gz
-packaging/arch/*.pkg.tar.*
+packaging/**/*.tar.gz
+packaging/**/*.pkg.tar.*
 
 # Windows installer output
 packaging/windows/stage/
