@@ -57,7 +57,7 @@ jobs:
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Check version sync
-        uses: brpjerry/workflows/actions/preflight@b0e216e847ffbee3e994bab7638e86550e9c9b41
+        uses: brpjerry/workflows/actions/preflight@6988ee9056ebf0b152e20ad6b1327476c2768080
         with:
           check-sync: 'true'
           manifest-path: CMakeLists.txt
@@ -72,13 +72,14 @@ jobs:
 
   arch-package:
     name: arch-package
-    uses: brpjerry/workflows/.github/workflows/arch-package.yml@b0e216e847ffbee3e994bab7638e86550e9c9b41
+    uses: brpjerry/workflows/.github/workflows/arch-package.yml@6988ee9056ebf0b152e20ad6b1327476c2768080
     with:
       ref: ${{ inputs.ref }}
       pkgbuild-dir: packaging/arch
       source-mode: archive
       pkgver: ${{ inputs.pkgver }}
       pkgrel: ${{ inputs.pkgrel }}
+      nocheck: ${{ inputs.skip-ci == true }}
       check-script: packaging/arch/check.sh
       namcap-ignore: packaging/arch/namcap-ignore.txt
       check-license: false
