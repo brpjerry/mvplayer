@@ -78,7 +78,7 @@ jobs:
       namcap-ignore: packaging/arch/namcap-ignore.txt
       check-license: false
       check-source-revision: true
-      release-mode: ${{ inputs.release-mode }}
+      release-mode: ${{ inputs.release-mode == true }}
 
   windows-package:
     name: windows-package
