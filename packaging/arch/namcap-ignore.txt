@@ -1,0 +1,2 @@
+# Temporary ignore until upstream chooses a license and adds a LICENSE file.
+^mvplayer E: custom is not a valid SPDX license identifier\.

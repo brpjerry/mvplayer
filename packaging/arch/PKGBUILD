@@ -5,18 +5,19 @@ pkgrel=1
 pkgdesc="Music player that builds a music video library from your audio library"
 arch=('x86_64')
 url="https://github.com/brpjerry/mvplayer"
+# TODO: Repository does not yet include a LICENSE file; replace with an SPDX
+# identifier and install the license file once one is chosen.
 license=('custom')
 depends=('qt6-base' 'qt6-declarative' 'openssl' 'mpv' 'libpulse' 'taglib' 'chromaprint' 'ffmpeg' 'yt-dlp' 'hicolor-icon-theme')
 makedepends=('cmake' 'ninja' 'qt6-shadertools')
 optdepends=('deno: lets yt-dlp use every YouTube format')
 options=('!debug')
-# CI drops a `git archive` of the tag next to this file; otherwise the tag's
-# tarball is fetched from GitHub.
-source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+source=('source.tar')
 sha256sums=('SKIP')
 
 build() {
-    cmake -S "$pkgname-$pkgver" -B build -G Ninja \
+    cd "$srcdir/source"
+    cmake -S . -B build -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX=/usr \
         -DMV_VERSION="$pkgver"
@@ -24,5 +25,7 @@ build() {
 }
 
 package() {
+    cd "$srcdir/source"
     DESTDIR="$pkgdir" cmake --install build
+    install -Dm644 .source-revision "$pkgdir/usr/share/doc/$pkgname/source-revision"
 }
