@@ -49,8 +49,15 @@ awk -v pkg="$pkg" '$2 == pkg' SHA256SUMS | sha256sum -c - && sudo pacman -U "./$
 If you host your own signed LAN pacman repository, verify `SHA256SUMS` before
 adding the downloaded package to it.
 
-Or build the package yourself from `packaging/arch/PKGBUILD` with `ci/makepkg.sh`
-(or `brpjerry/workflows`'s `arch_build.sh`).
+Or build the package yourself from `packaging/arch/PKGBUILD`:
+
+```sh
+commit=$(git rev-parse HEAD)
+git archive --format=tar --prefix=source/ \
+  --add-virtual-file="source/.source-revision:${commit}" \
+  -o packaging/arch/source.tar "$commit"
+(cd packaging/arch && makepkg -si)
+```
 
 ## Build from source
 

@@ -46,21 +46,18 @@ jobs:
         run: |
           pacman -Sy --noconfirm archlinux-keyring
           pacman -Syu --noconfirm git cmake ninja qt6-base qt6-declarative qt6-shadertools \
-            openssl mpv libpulse taglib chromaprint ffmpeg yt-dlp python curl
+            openssl mpv libpulse taglib chromaprint ffmpeg yt-dlp python
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref }}
           persist-credentials: false
       - name: Check version sync
-        env:
-          INPUT_MANIFEST_PATH: CMakeLists.txt
-          INPUT_MANIFEST_FORMAT: cmake-mv
-          INPUT_PKGBUILD_PATH: packaging/arch/PKGBUILD
-        run: |
-          curl -fsSL --retry 3 --retry-delay 2 \
-            https://raw.githubusercontent.com/brpjerry/workflows/087c3641dcdb1bdb30f7f7c556433b45c75442eb/scripts/preflight.py \
-            -o "$RUNNER_TEMP/preflight.py"
-          python3 "$RUNNER_TEMP/preflight.py" --check-sync
+        uses: brpjerry/workflows/actions/preflight@be3d609ba3bac242ce7d7badbd2eed3fb5e75e22
+        with:
+          check-sync: 'true'
+          manifest-path: CMakeLists.txt
+          manifest-format: cmake-mv
+          pkgbuild-path: packaging/arch/PKGBUILD
       - name: Configure and build
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
@@ -70,33 +67,18 @@ jobs:
 
   arch-package:
     name: arch-package
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          ref: ${{ inputs.ref }}
-          persist-credentials: false
-      - name: Build Arch Linux package
-        uses: brpjerry/workflows/actions/arch-build@087c3641dcdb1bdb30f7f7c556433b45c75442eb
-        with:
-          pkgbuild-dir: packaging/arch
-          output-dir: dist
-          source-mode: archive
-          pkgver: ${{ inputs.pkgver }}
-          pkgrel: ${{ inputs.pkgrel }}
-      - name: Verify Arch Linux package
-        uses: brpjerry/workflows/actions/arch-check@087c3641dcdb1bdb30f7f7c556433b45c75442eb
-        with:
-          packages-dir: dist
-          check-script: packaging/arch/check.sh
-          check-source-revision: 'true'
-          check-license: 'false'
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ${{ inputs.release-mode && 'release-arch' || 'ci-arch' }}
-          path: dist/*.pkg.tar.zst
-          if-no-files-found: error
+    uses: brpjerry/workflows/.github/workflows/arch-package.yml@be3d609ba3bac242ce7d7badbd2eed3fb5e75e22
+    with:
+      ref: ${{ inputs.ref }}
+      pkgbuild-dir: packaging/arch
+      source-mode: archive
+      pkgver: ${{ inputs.pkgver }}
+      pkgrel: ${{ inputs.pkgrel }}
+      check-script: packaging/arch/check.sh
+      namcap-ignore: packaging/arch/namcap-ignore.txt
+      check-license: false
+      check-source-revision: true
+      release-mode: ${{ inputs.release-mode }}
 
   windows-package:
     name: windows-package
