@@ -48,13 +48,16 @@ if [[ $(id -u) -eq 0 ]]; then
         '
     )
     if [[ "${#src_deps[@]}" -gt 0 ]]; then
+        pacman_cmd="${PACMAN:-pacman}"
         rc=0
-        missing_deps="$(pacman -T -- "${src_deps[@]}")" || rc=$?
+        missing_deps="$("$pacman_cmd" -T -- "${src_deps[@]}")" || rc=$?
         if [[ "$rc" -ne 0 && "$rc" -ne 127 ]]; then
             exit "$rc"
         fi
         if [[ -n "$missing_deps" ]]; then
-            printf '%s\n' "$missing_deps" | pacman -S --asdeps --noconfirm -
+            runuser -u builder -- makepkg --packagelist >/dev/null
+            mapfile -t targets <<< "$missing_deps"
+            "$pacman_cmd" -S --asdeps --noconfirm -- "${targets[@]}"
         fi
     fi
     runuser -u builder -- makepkg --noconfirm -f
@@ -62,23 +65,47 @@ else
     makepkg --syncdeps --noconfirm -f
 fi
 
+exec {output_lock}<"$ARCH_DIR"
+flock -x "$output_lock"
 shopt -s nullglob
 built_pkgs=()
 for pkg in "$STAGE"/*.pkg.tar*; do
     [[ "$pkg" == *.sig ]] && continue
     dest="$ARCH_DIR/$(basename "$pkg")"
-    mv -f -- "$pkg" "$dest"
+    mv -fT -- "$pkg" "$dest"
     if [[ -f "${pkg}.sig" ]]; then
-        mv -f -- "${pkg}.sig" "${dest}.sig"
+        mv -fT -- "${pkg}.sig" "${dest}.sig"
     else
         rm -f -- "${dest}.sig"
     fi
     built_pkgs+=("$dest")
 done
 shopt -u nullglob
+exec {output_lock}<&-
 
-if [[ "${#built_pkgs[@]}" -eq 0 ]]; then
-    echo "makepkg produced no package files" >&2
-    exit 1
+if [[ "${#built_pkgs[@]}" -gt 0 ]]; then
+    printf '%s\n' "${built_pkgs[@]}"
+elif [[ -n "${PKGDEST:-}" ]]; then
+    if [[ $(id -u) -eq 0 ]]; then
+        runuser -u builder -- makepkg --packagelist
+    else
+        makepkg --packagelist
+    fi
+else
+    # makepkg may still have written to a PKGDEST configured in makepkg.conf.
+    if [[ $(id -u) -eq 0 ]]; then
+        mapfile -t pkglist < <(runuser -u builder -- makepkg --packagelist)
+    else
+        mapfile -t pkglist < <(makepkg --packagelist)
+    fi
+    external_pkgs=()
+    for pkg in "${pkglist[@]}"; do
+        [[ -f "$pkg" ]] && external_pkgs+=("$pkg")
+    done
+    if [[ "${#external_pkgs[@]}" -gt 0 ]]; then
+        printf '%s\n' "${external_pkgs[@]}"
+    else
+        echo "makepkg produced no package files" >&2
+        exit 1
+    fi
 fi
-printf '%s\n' "${built_pkgs[@]}"

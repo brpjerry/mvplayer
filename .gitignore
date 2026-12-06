@@ -13,6 +13,7 @@ packaging/**/src/
 packaging/**/pkg/
 packaging/arch/source.tar
 packaging/**/*.tar.gz
+packaging/**/*.pkg.tar
 packaging/**/*.pkg.tar.*
 
 # Windows installer output
