@@ -25,20 +25,39 @@ failing use **Settings → Library → Update yt-dlp** to fetch the latest versi
 
 ## Install (Arch Linux)
 
-Packages are built by CI for every tagged release. Add the release feed to
-`/etc/pacman.conf` and install as usual:
+Packages are built by CI for every tagged release and attached to the
+[GitHub Releases](https://github.com/brpjerry/mvplayer/releases) page alongside
+a unified `SHA256SUMS` file. Check the releases list rather than `releases/latest`
+when looking for Arch-only packaging rebuild tags (such as `v0.3.2-2`), which
+ship updated Arch packages without replacing the latest cross-platform release.
 
-```ini
-[mvplayer]
-SigLevel = Optional TrustAll
-Server = https://github.com/brpjerry/mvplayer/releases/latest/download
-```
+Download the `.pkg.tar.zst` package you want to install and `SHA256SUMS` from
+that release, verify the exact package entry, and install only that verified
+file with `pacman -U`:
 
 ```sh
-sudo pacman -Sy mvplayer
+pkg="mvplayer-<version>-<pkgrel>-x86_64.pkg.tar.zst"
+awk -v pkg="$pkg" '$2 == pkg' SHA256SUMS | sha256sum -c - && sudo pacman -U "./$pkg"
 ```
 
-Or build the package yourself from `packaging/PKGBUILD` with `makepkg -si`.
+> **Migrating from the old `[mvplayer]` pacman repo:** Releases no longer
+> publish an unsigned `mvplayer.db`/`.files` pacman repository database on
+> GitHub. If you previously added the `[mvplayer]` section pointing at GitHub
+> releases to `/etc/pacman.conf`, remove that entire `[mvplayer]` section before
+> your next `pacman -Syu`.
+
+If you host your own signed LAN pacman repository, verify `SHA256SUMS` before
+adding the downloaded package to it.
+
+Or build the package yourself from `packaging/arch/PKGBUILD`:
+
+```sh
+commit=$(git rev-parse HEAD)
+git archive --format=tar --prefix=source/ \
+  --add-virtual-file="source/.source-revision:${commit}" \
+  -o packaging/arch/source.tar "$commit"
+(cd packaging/arch && makepkg -si)
+```
 
 ## Build from source
 
