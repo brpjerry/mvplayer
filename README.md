@@ -26,8 +26,9 @@ failing use **Settings → Library → Update yt-dlp** to fetch the latest versi
 ## Install (Arch Linux)
 
 Packages are built by CI for every tagged release and attached to the
-[GitHub Releases](https://github.com/brpjerry/mvplayer/releases) page alongside
-a unified `SHA256SUMS` file. Check the releases list rather than `releases/latest`
+[GitHub Releases](https://github.com/brpjerry/mvplayer/releases) page, alongside
+a unified `SHA256SUMS` file for releases after v0.3.2 (that one and earlier ones
+have none). Check the releases list rather than `releases/latest`
 when looking for Arch-only packaging rebuild tags (such as `v0.3.2-2`), which
 ship updated Arch packages without replacing the latest cross-platform release.
 
@@ -56,8 +57,13 @@ commit=$(git rev-parse HEAD)
 git archive --format=tar --prefix=source/ \
   --add-virtual-file="source/.source-revision:${commit}" \
   -o packaging/arch/source.tar "$commit"
-(cd packaging/arch && makepkg -si)
+(cd packaging/arch && makepkg -Cfsi)
 ```
+
+`-C` and `-f` build it anew. Without them `makepkg` installs the package it built
+last time, since the version stays the same from one commit to the next. An
+Arch-only rebuild tag has a higher `pkgrel` than the `PKGBUILD` in its source:
+to build that one yourself, set `pkgrel` to the number at the end of the tag.
 
 ## Build from source
 
@@ -362,7 +368,6 @@ Headless: `--approve <youtube id>` accepts for the candidate shown first,
 <channel>` and `--unlist-channel <channel>` take a channel's id (`UC…`), or
 its handle (`@name`) or the address of its page where the library has a
 video of it: a name will not do, since two channels can have the same one.
-Headless: `--approve <youtube id>` and `--reject <youtube id>`.
 
 Turning off "Use my library's audio" in Settings lifts all of this.
 
@@ -548,10 +553,11 @@ another — it is searched once more under that title.
 
 Fingerprinting costs about half a minute for 30 hours of FLAC on a laptop.
 
-A library database is tied to the version that wrote it: there is no
-conversion between layouts. A database of another layout is refused with a
-message saying so; move it away or delete it (`.mvplayer/library.db` in the
-MV folder) to start a new library.
+A library from an older version is upgraded when it is opened (from layout 4 of
+its database on), and older versions of the app cannot read it from then on. One
+that is older still, or that a newer version wrote, is refused with a message
+saying so and left as it is: open it with a version that reads it, or move it
+away (`.mvplayer/library.db` in the MV folder) to start a new library.
 
 ### YouTube Premium
 
