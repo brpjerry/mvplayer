@@ -635,7 +635,7 @@ Popup {
                         FlatButton {
                             text: "Rescan library"
                             icon: Icons.refresh
-                            enabled: App.configured
+                            enabled: App.configured || App.awayFolders.length > 0
                             onClicked: App.rescan()
                         }
                         FlatButton {

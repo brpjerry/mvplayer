@@ -343,7 +343,7 @@ bool AppController::configured() const
     }
     // With its folders away (a drive that is not mounted) a library that was
     // read before is still one: its videos are there to be played.
-    return m_db && !(m_cfg.libraryDirs + m_cfg.musicDirs).isEmpty() && m_db->libraryTrackCount() > 0;
+    return m_db && !(m_cfg.libraryDirs + m_cfg.musicDirs).isEmpty() && (m_db->libraryTrackCount() > 0 || m_model->rowCount() > 0);
 }
 
 void AppController::readFolders()
