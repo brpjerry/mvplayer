@@ -134,6 +134,9 @@ def main():
     s = player.wait(lambda s: not s["paused"])
     check("Space again: plays", s, not s["paused"] and s["fade"] == 1)
 
+    # Bugs caught: 0, False positives: 1
+    # (On a busy machine the track can end before the scrub below has begun:
+    # the scrub is then one of the next track, and holds it.)
     # The track runs into the next one under the handle: the scrub lets go,
     # and the next track plays on at full gain, from its start.
     s = player.wait(lambda s: s["pendingNext"] == 1, 10)
