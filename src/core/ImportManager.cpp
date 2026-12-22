@@ -1768,20 +1768,6 @@ bool ImportManager::dropBrokenVideos(const TrackInfo &track)
     return dropped;
 }
 
-QVector<LibraryScanner::AwayFolder> ImportManager::awayFolders() const
-{
-    if (m_started)
-        return m_away;
-    // Not started: the app opened with no music folder there to read.
-    const ImportSettings cfg = settings();
-    QVector<LibraryScanner::AwayFolder> away;
-    for (const QString &dir : cfg.libraryDirs.isEmpty() ? cfg.musicDirs : cfg.libraryDirs) {
-        if (!dir.isEmpty() && !QDir(dir).exists())
-            away << LibraryScanner::AwayFolder{QDir(dir).absolutePath(), true, int(m_db->trackIdsUnder(dir).size())};
-    }
-    return away;
-}
-
 QString ImportManager::awayReason(const QVector<LibraryScanner::AwayFolder> &away)
 {
     if (away.isEmpty())
@@ -1794,30 +1780,33 @@ QString ImportManager::awayReason(const QVector<LibraryScanner::AwayFolder> &awa
     return said + QStringLiteral(". No untracked video is deleted meanwhile: its track may only be out of reach.");
 }
 
-void ImportManager::takeForGone(const QString &folder)
+void ImportManager::takeForGone(const QString &dir)
 {
+    if (dir.isEmpty())
+        return;
+    const QString folder = QDir(dir).absolutePath();
     qInfo().noquote() << QStringLiteral("[scan] %1 was said to be gone: its tracks leave the library").arg(folder);
     appendLog({{QStringLiteral("event"), QStringLiteral("folder-gone")}, {QStringLiteral("path"), folder}});
     if (!m_saidGone.contains(folder, pathCase))
         m_saidGone << folder;
     // Settled by reading the folders once more: it may be back by now.
-    if (m_started)
-        rescan();
-    else
-        start();
+    rescan();
 }
 
 QString ImportManager::whyNotDelete()
 {
-    const QVector<LibraryScanner::AwayFolder> away = awayFolders();
-    if (!away.isEmpty())
-        return awayReason(away);
+    if (!m_away.isEmpty())
+        return awayReason(m_away);
     // One that went away since the folders were read.
     const ImportSettings cfg = settings();
+    QStringList asked = m_bare + m_saidGone;
     QVector<LibraryScanner::AwayFolder> now;
     for (const QString &dir : cfg.libraryDirs + cfg.musicDirs) {
         const QString path = QDir(dir).absolutePath();
-        if (!dir.isEmpty() && !m_bare.contains(path, pathCase) && LibraryScanner::isBare(path))
+        if (dir.isEmpty() || asked.contains(path, pathCase))
+            continue;
+        asked << path;
+        if (LibraryScanner::isBare(path))
             now << LibraryScanner::AwayFolder{path, !QDir(path).exists(), 0};
     }
     if (!now.isEmpty())

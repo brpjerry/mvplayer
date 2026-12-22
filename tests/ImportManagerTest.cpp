@@ -173,7 +173,7 @@ private slots:
         const QString away = lib.music + QStringLiteral("-away");
         const auto sayGone = [&lib] {
             QSignalSpy idle(lib.importer.get(), &ImportManager::idle);
-            lib.importer->takeForGone(lib.music);
+            lib.importer->takeForGone(lib.music + QLatin1Char('/'));
             return idle.wait(30000);
         };
 
@@ -219,8 +219,11 @@ private slots:
         // The library is elsewhere now, by a name that does not exist: not
         // read yet, and read.
         settings.libraryDirs = {lib.music + QStringLiteral("-typo")};
+        settings.musicDirs = settings.libraryDirs;
         lib.importer->setSettings(settings);
-        QCOMPARE(lib.importer->deleteUntracked(v1), false);
+        QString why;
+        QCOMPARE(lib.importer->deleteUntracked(v1, &why), false);
+        QCOMPARE(why.count(lib.music), 1); // named once, though it is both
         QCOMPARE(lib.importer->deleteUntracked(), 0);
         QVERIFY(lib.settle());
         QCOMPARE(lib.importer->deleteUntracked(v1), false);
@@ -228,12 +231,42 @@ private slots:
         QVERIFY(lib.absent(one) && lib.absent(two));
 
         settings.libraryDirs = {lib.music};
+        settings.musicDirs.clear();
         lib.importer->setSettings(settings);
         lib.close();
         QVERIFY(QDir(lib.music).removeRecursively() && QDir().mkpath(lib.music));
         QVERIFY(lib.settle());
         QCOMPARE(lib.importer->deleteUntracked(), 0);
         QVERIFY(lib.hasFile(v1));
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // A track an earlier version took for gone with its folder away, whose
+    // video only waits for a verdict: that video is not deleted either.
+    void videoUnderReviewOfAFolderAway()
+    {
+        Library lib;
+        const QString one = lib.music + QStringLiteral("/A/one.wav");
+        QVERIFY(writeSong(one));
+        lib.importer->setSettings(lib.settings());
+        QVERIFY(lib.settle());
+        const TrackInfo t = lib.db->tracksByPath().value(one);
+        VideoInfo v;
+        v.ytId = v.title = QStringLiteral("one");
+        v.path = lib.mv + QStringLiteral("/one [one].mkv");
+        v.review = true;
+        const qint64 video = lib.db->insertVideo(v);
+        lib.db->addCandidate(video, t, 0, 1, QString());
+        lib.db->setTrackResult(t.id, QStringLiteral("review"), 0, QString());
+        lib.db->setTrackAbsent(t.id, true);
+        lib.close();
+        QVERIFY(QDir(lib.music).removeRecursively());
+        QVERIFY(lib.settle());
+        QCOMPARE(lib.importer->untrackedIds(), QSet<qint64>{video});
+        QCOMPARE(lib.importer->awayFolders().size(), 1);
+        QCOMPARE(lib.importer->awayFolders().first().tracks, 1);
+        QCOMPARE(lib.importer->deleteUntracked(), 0);
+        QVERIFY(lib.db->video(video).has_value());
     }
 
     // Bugs caught: 0, False positives: 0

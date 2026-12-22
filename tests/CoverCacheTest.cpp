@@ -30,6 +30,28 @@ private slots:
         QVERIFY(m_tmp.isValid());
     }
 
+    // Bugs caught: 0, False positives: 0
+    // An album whose folder is away (a drive that is not mounted) is not
+    // marked as one without a cover: it has it when the folder is back.
+    void folderAway()
+    {
+        const QString track = p(QStringLiteral("Away/01.flac")), key = QStringLiteral("away");
+        CoverCache cache;
+        cache.setDir(covers());
+        QSignalSpy ready(&cache, &CoverCache::coverReady);
+        QCOMPARE(cache.lookup(key, track, true), QString());
+        QVERIFY(!ready.wait(500));
+        QVERIFY(!QFile::exists(CoverCache::fileFor(covers(), key) + QStringLiteral(".none")));
+
+        makeTrack(QStringLiteral("Away/01.flac"));
+        QImage img(80, 60, QImage::Format_RGB32);
+        img.fill(Qt::blue);
+        QVERIFY(img.save(p(QStringLiteral("Away/cover.png"))));
+        QCOMPARE(cache.lookup(key, track, true), QString());
+        QVERIFY(ready.wait(5000));
+        QVERIFY(!cache.lookup(key, track, false).isEmpty());
+    }
+
     void folderImage()
     {
         makeTrack(QStringLiteral("A/01.flac"));

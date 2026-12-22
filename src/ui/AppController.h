@@ -536,6 +536,7 @@ signals:
 
 private:
     void openLibrary();
+    void readFolders();
     void closeLibrary();
     void rebuildFacets();
     void reloadAlbums();

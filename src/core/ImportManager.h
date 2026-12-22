@@ -82,6 +82,7 @@ public:
     ImportSettings settings() const;
 
     void start();
+    bool started() const { return m_started; }
     void stop(); // cancels running work and waits for it
     void rescan();
     void retryUnmatched();
@@ -200,8 +201,8 @@ public:
     // their tracks are kept as they were, and no untracked video is deleted.
     // Until the folder is back, or the user says that it is gone for good:
     // its tracks are then taken for gone, as those of a deleted file are.
-    QVector<LibraryScanner::AwayFolder> awayFolders() const;
-    void takeForGone(const QString &folder);
+    QVector<LibraryScanner::AwayFolder> awayFolders() const { return m_away; }
+    void takeForGone(const QString &dir);
     static QString awayReason(const QVector<LibraryScanner::AwayFolder> &away);
     void fetchSubtitles();
     bool fetchingSubtitles() const { return m_upgrading && m_subtitling; }

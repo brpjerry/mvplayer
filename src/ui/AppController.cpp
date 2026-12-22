@@ -341,7 +341,17 @@ bool AppController::configured() const
         if (QDir(d).exists())
             return true;
     }
-    return false;
+    // With its folders away (a drive that is not mounted) a library that was
+    // read before is still one: its videos are there to be played.
+    return m_db && !(m_cfg.libraryDirs + m_cfg.musicDirs).isEmpty() && m_db->libraryTrackCount() > 0;
+}
+
+void AppController::readFolders()
+{
+    if (m_manager->started())
+        m_manager->rescan();
+    else if (!m_cfg.libraryDirs.isEmpty() || !m_cfg.musicDirs.isEmpty())
+        m_manager->start(); // there or not: one that is away may be back any time
 }
 
 void AppController::openLibrary()
@@ -415,6 +425,7 @@ void AppController::openLibrary()
     });
     connect(m_manager.get(), &ImportManager::libraryChanged, this, [this] { m_albumTimer.start(); });
     connect(m_manager.get(), &ImportManager::awayFoldersChanged, this, &AppController::awayFoldersChanged);
+    connect(m_manager.get(), &ImportManager::awayFoldersChanged, this, &AppController::settingsChanged); // (configured)
     connect(m_manager.get(), &ImportManager::tagsWritten, this, &AppController::tagsWritten);
     connect(m_manager.get(), &ImportManager::videoAdded, this, [this] { m_albumTimer.start(); });
     connect(m_manager.get(), &ImportManager::videoRemoved, this, [this] { m_albumTimer.start(); });
@@ -461,8 +472,7 @@ void AppController::openLibrary()
     connect(m_manager.get(), &ImportManager::replaceOptions, this, &AppController::replaceOptionsReady);
     connect(m_manager.get(), &ImportManager::replaceChecked, this, &AppController::replaceCheckDone);
 
-    if (configured())
-        m_manager->start();
+    readFolders();
     refreshCounts();
     emit awayFoldersChanged();
 }
@@ -787,8 +797,7 @@ void AppController::applyMusicDirs(QStringList dirs)
         // The library is already open: a rescan takes the folders in, and
         // drops the tracks of those that went.
         m_manager->setSettings(m_cfg);
-        m_manager->rescan();
-        emit awayFoldersChanged(); // with no folder read yet it goes by the settings
+        readFolders();
     } else {
         openLibrary();
     }
@@ -1584,7 +1593,6 @@ void AppController::takeFolderForGone(const QString &path)
     if (!m_manager)
         return;
     m_manager->takeForGone(path);
-    emit awayFoldersChanged();
 }
 
 bool AppController::fetchingSubtitles() const
