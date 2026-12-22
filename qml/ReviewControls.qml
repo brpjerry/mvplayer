@@ -251,7 +251,7 @@ Item {
                           ? (root.orphan ? "Keep it: its tracks are gone, but it stays"
                              : root.candidateTitle ? "This is the video of “" + root.candidateTitle + "”" : "This is the track's video")
                           : (!root.orphan ? (root.candidates > 1 ? "The video of none of its candidates: delete it" : "Not this track's video: delete it")
-                             : root.canDelete ? "Delete it" : App.deletionBlocked.length > 0 ? "Not while a music folder is missing: see Settings → Library"
+                             : root.canDelete ? "Delete it" : App.deletionBlocked.length > 0 ? "Not while a music folder is missing or empty: see Settings → Library"
                                 : "Wait until the music folders have been read")
                     // (It would lie over the channel's button, which is where it shows.)
                     shown: verdictMouse.containsMouse && !verdict.channelShown
