@@ -287,6 +287,8 @@ private:
     void enqueue(qint64 trackId);
     // Deletes an untracked video with what is kept beside it.
     void removeUntracked(const VideoInfo &v);
+    // Deletes a video's files, and its folder if that is left empty.
+    void clearAway(const VideoInfo &v);
     // Why no untracked video may be deleted now; empty when it may. A folder
     // that went away since it was last read has them read again.
     QString whyNotDelete();
