@@ -137,7 +137,9 @@ public:
     // `sound`: the "Sound:" line for a talk-titled track (Q2), or empty.
     static QJsonArray queryContent(const TrackInfo &t, const QString &sound = QString());
     static QJsonArray pickContent(const TrackInfo &t, const QVector<Upload> &results);
-    static QJsonArray verdictContent(const TrackInfo &t, const QVector<TrackInfo> &others, const QVector<Upload> &uploads);
+    // `error` is set, and there is nothing to ask, when a frame listed cannot
+    // be read: the judge would be told of pictures it is not shown.
+    static QJsonArray verdictContent(const TrackInfo &t, const QVector<TrackInfo> &others, const QVector<Upload> &uploads, QString *error);
     // The judge's answer about upload `index` (from 1) in a verdict answer.
     static QJsonObject optionAt(const QJsonObject &verdict, int index);
 

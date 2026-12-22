@@ -1,14 +1,66 @@
 #include "core/Database.h"
 #include "core/ImportManager.h"
+#include "core/Util.h"
 
 #include <QtTest>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
 #include <QSignalSpy>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 
 #include <memory>
 
+// Stands in for the Claude API: every question gets the same verdict, and
+// the pictures that came with it are counted.
+class FakeJudge : public QTcpServer
+{
+public:
+    QVector<int> images; // of each question, in the order they came
+
+    FakeJudge()
+    {
+        if (!listen(QHostAddress::LocalHost))
+            qFatal("the test's server: %s", qPrintable(errorString()));
+        connect(this, &QTcpServer::newConnection, this, [this] {
+            while (QTcpSocket *socket = nextPendingConnection()) {
+                connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+                connect(socket, &QTcpSocket::readyRead, socket, [this, socket, bytes = QByteArray()]() mutable {
+                    bytes += socket->readAll();
+                    const qsizetype head = bytes.indexOf("\r\n\r\n");
+                    if (head < 0)
+                        return;
+                    qsizetype size = 0;
+                    for (const QByteArray &line : bytes.left(head).split('\n')) {
+                        if (line.toLower().startsWith("content-length:"))
+                            size = line.mid(15).trimmed().toLongLong();
+                    }
+                    if (bytes.size() < head + 4 + size)
+                        return;
+                    const QJsonObject asked = QJsonDocument::fromJson(bytes.mid(head + 4, size)).object();
+                    bytes.clear();
+                    int n = 0;
+                    for (const QJsonValue &block : asked.value(QLatin1String("messages")).toArray().first().toObject().value(QLatin1String("content")).toArray())
+                        n += block.toObject().value(QLatin1String("type")).toString() == QLatin1String("image");
+                    images << n;
+                    const QJsonObject verdict{{"options", QJsonArray{QJsonObject{{"index", 1}, {"kind", "official music video"}, {"official_mv", true}, {"confidence", 0.9}}}},
+                                              {"verdict", "accept"}, {"chosen", 1}, {"confidence", 0.9}, {"reason", "it is"}};
+                    const QJsonObject message{{"content", QJsonArray{QJsonObject{{"type", "text"}, {"text", QString::fromUtf8(QJsonDocument(verdict).toJson())}}}},
+                                              {"stop_reason", "end_turn"}, {"usage", QJsonObject{}}};
+                    const QByteArray body = QJsonDocument(message).toJson();
+                    socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: " + QByteArray::number(body.size()) + "\r\n\r\n" + body);
+                    socket->disconnectFromHost();
+                });
+            }
+        });
+    }
+};
+
 // The importer on libraries made up in a temporary folder. Nothing here asks
-// YouTube: no track is looked up, or a script stands in for yt-dlp.
+// YouTube or a real judge: no track is looked up, or a stand-in answers.
 class ImportManagerTest : public QObject
 {
     Q_OBJECT
@@ -79,6 +131,8 @@ class ImportManagerTest : public QObject
             const std::optional<VideoInfo> v = db->video(videoId);
             return v && QFile::exists(v->path);
         }
+        // What the judge's questions left in the scratch folder.
+        QStringList adviceFolders() const { return QDir(ImportManager::dataDir(mv) + QStringLiteral("/tmp")).entryList({QStringLiteral("advice-*")}, QDir::Dirs); }
         bool absent(const QString &path) const { return db->tracksByPath().value(path).absent; }
 
     private:
@@ -314,6 +368,55 @@ private slots:
         r = LibraryScanner::scan({lib.music}, {}, *lib.db, nullptr);
         QVERIFY(!r.unsettled && lib.db->tracksByPath().contains(copying));
         QCOMPARE(r.changed, 1);
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // Questions about one video asked side by side each carry all of its
+    // frames, and leave nothing behind: done, or stopped halfway.
+    void questionsAboutOneVideoAtOnce()
+    {
+        FakeJudge judge;
+        qputenv("MVPLAYER_CLAUDE_API", QStringLiteral("http://127.0.0.1:%1").arg(judge.serverPort()).toUtf8());
+        const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_CLAUDE_API"); });
+        Library lib;
+        QFile key(lib.tmp.filePath(QStringLiteral("key")));
+        QVERIFY(key.open(QIODevice::WriteOnly) && key.write("sk-ant-test-00000000000000000000\n") > 0);
+        key.close();
+        QStringList songs;
+        for (int i = 0; i < 12; ++i) {
+            songs << lib.music + QStringLiteral("/A/song %1.wav").arg(i);
+            QVERIFY(writeSong(songs.last()));
+        }
+        ImportSettings settings = lib.settings();
+        settings.judgeMode = QStringLiteral("advice");
+        settings.judgeKeyFile = key.fileName();
+        settings.judgeThreads = 8;
+        lib.importer->setSettings(settings);
+        QVERIFY(lib.settle());
+
+        VideoInfo v;
+        v.ytId = QStringLiteral("one");
+        v.ytTitle = v.title = QStringLiteral("One");
+        v.path = lib.mv + QStringLiteral("/One [one].mkv");
+        v.duration = 10;
+        v.review = true;
+        QCOMPARE(QProcess::execute(toolPath(QStringLiteral("ffmpeg")),
+                                   {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"),
+                                    QStringLiteral("testsrc2=s=160x90:r=10:d=10"), QStringLiteral("-c:v"), QStringLiteral("libx264"), v.path}), 0);
+        const qint64 video = lib.db->insertVideo(v);
+        const QHash<QString, TrackInfo> tracks = lib.db->tracksByPath();
+        for (const QString &song : std::as_const(songs))
+            lib.importer->askJudge(video, tracks.value(song).id, false);
+        QTRY_COMPARE_WITH_TIMEOUT(lib.db->advice(video).size(), songs.size(), 60000);
+        QCOMPARE(judge.images, QVector<int>(songs.size(), 5));
+        QTRY_VERIFY(lib.adviceFolders().isEmpty());
+
+        // Asked again, and the app closes with the questions under way.
+        for (const QString &song : std::as_const(songs))
+            lib.importer->askJudge(video, tracks.value(song).id, true);
+        QTRY_VERIFY_WITH_TIMEOUT(!lib.adviceFolders().isEmpty(), 30000);
+        lib.importer->stop();
+        QVERIFY(lib.adviceFolders().isEmpty());
     }
 };
 
