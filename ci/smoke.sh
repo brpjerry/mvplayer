@@ -801,6 +801,11 @@ echo "$OUT" | grep -E "^\[scan\]|^done:"
 [[ "$OUT" == *"4 tracks: 4 new"* && "$OUT" == *"done: 0 videos; tracks: not_found=1"* ]]
 [[ "$(tracks_ml)" == "[('Indexed', 0, 0, 'pending'), ('Indexed three', 0, 0, 'pending'), ('Indexed two', 0, 0, 'pending'), ('Looked', 1, 1, 'not_found')]" ]]
 grep -q '"what":"indexed"' "$WORK/mvlib-ml/.mvplayer/import-log.jsonl"
+# Bugs caught: 0, False positives: 0
+# A file changed to a date in the future is read, and the run comes to an end.
+touch -d "tomorrow" "$WORK/lib-ml/Only/Cl/01.flac"
+OUT=$(MVPLAYER_YTDLP="$FAKE" timeout 60 "$BUILD/mvplayer-import" --library-dir "$WORK/lib-ml" --music-dir "$WORK/lib-ml/Look" --mv-dir "$WORK/mvlib-ml" --jobs 1 2>&1)
+[[ "$OUT" == *"4 tracks: 0 new, 1 changed"* && "$OUT" == *"done: 0 videos"* ]]
 # The video folders alone would take the rest of the library for gone: refused.
 ! OUT=$("$BUILD/mvplayer-import" --music-dir "$WORK/lib-ml/Look" --mv-dir "$WORK/mvlib-ml" 2>&1)
 [[ "$OUT" == *"--library-dir"* ]]

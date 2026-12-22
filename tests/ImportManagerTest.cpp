@@ -86,8 +86,9 @@ class ImportManagerTest : public QObject
     };
 
     // A second of quiet noise as a WAV file, last changed an hour ago (a
-    // file changed just now is left for a later scan). Titled by its name.
-    static bool writeSong(const QString &path)
+    // file changed just now is left for a later scan) or `secs` from now.
+    // Titled by its name.
+    static bool writeSong(const QString &path, qint64 secs = -3600)
     {
         QDir().mkpath(QFileInfo(path).absolutePath());
         constexpr quint32 rate = 8000;
@@ -108,7 +109,7 @@ class ImportManagerTest : public QObject
         f.write("RIFF" + le(36 + quint32(pcm.size()), 4) + "WAVEfmt " + le(16, 4) + le(1, 2) + le(1, 2) + le(rate, 4) + le(rate * 2, 4)
                 + le(2, 2) + le(16, 2) + "data" + le(quint32(pcm.size()), 4) + pcm);
         f.flush();
-        return f.setFileTime(QDateTime::currentDateTime().addSecs(-3600), QFileDevice::FileModificationTime);
+        return f.setFileTime(QDateTime::currentDateTime().addSecs(secs), QFileDevice::FileModificationTime);
     }
 
 private slots:
@@ -290,6 +291,29 @@ private slots:
         QVERIFY(r.away.isEmpty() && lib.absent(named + QStringLiteral("/one.wav")));
         r = LibraryScanner::scan({lib.music}, {named}, *lib.db, nullptr);
         QVERIFY(r.away.isEmpty());
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // A file dated in the future is one like any other, and the importer
+    // comes to rest with it; one changed this moment may still be copied,
+    // and waits for a later scan.
+    void fileTimeInTheFuture()
+    {
+        Library lib;
+        const QString ahead = lib.music + QStringLiteral("/A/ahead.wav"), copying = lib.music + QStringLiteral("/A/copying.wav");
+        QVERIFY(writeSong(ahead, 86400));
+        lib.importer->setSettings(lib.settings());
+        QVERIFY(lib.settle());
+        QVERIFY(lib.db->tracksByPath().contains(ahead));
+
+        QVERIFY(writeSong(copying, 0));
+        LibraryScanner::Result r = LibraryScanner::scan({lib.music}, {}, *lib.db, nullptr);
+        QVERIFY(r.unsettled && !lib.db->tracksByPath().contains(copying));
+        // Changed again, still in the future: taken in at once as well.
+        QVERIFY(writeSong(ahead, 90000) && writeSong(copying));
+        r = LibraryScanner::scan({lib.music}, {}, *lib.db, nullptr);
+        QVERIFY(!r.unsettled && lib.db->tracksByPath().contains(copying));
+        QCOMPARE(r.changed, 1);
     }
 };
 
