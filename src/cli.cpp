@@ -96,7 +96,7 @@ int main(int argc, char **argv)
         {QStringLiteral("reject"), QStringLiteral("Turn down a video that waits for review, by its YouTube id: it is deleted and not offered to any of its candidate tracks again (repeatable)."), QStringLiteral("id")},
         {QStringLiteral("subtitles"), QStringLiteral("Languages of the subtitles to fetch with each video, e.g. \"en,ja\"."), QStringLiteral("languages")},
         {QStringLiteral("fetch-subtitles"), QStringLiteral("Fetch the subtitles that the videos already imported lack (needs --subtitles).")},
-        {QStringLiteral("delete-untracked"), QStringLiteral("After reading the music folders, delete the videos that none of their tracks has.")},
+        {QStringLiteral("delete-untracked"), QStringLiteral("After reading the music folders, delete the videos that none of their tracks has. Refused while one of the folders is missing or empty.")},
         {QStringLiteral("check-quality"), QStringLiteral("Look at the videos already imported again and rebuild those the account is offered in better quality.")},
         // By today's rules (docs/import-rules.html, H).
         {QStringLiteral("reimport"), QStringLiteral("Look the tracks at this path (a music file, or a folder of them) up again: a video that still fits is kept, one that no longer does goes to review or is replaced (repeatable)."), QStringLiteral("path")},
@@ -556,9 +556,17 @@ int main(int argc, char **argv)
             << Qt::endl;
     });
     QObject::connect(&mgr, &ImportManager::idle, &app, [&] {
+        int rc = 0;
         if (parser.isSet(QStringLiteral("delete-untracked"))) {
-            const int n = mgr.deleteUntracked();
-            out << "deleted " << n << " untracked videos" << Qt::endl;
+            // Nobody can be asked here whether a folder that is away is gone.
+            QString whyNot;
+            const int n = mgr.deleteUntracked(&whyNot);
+            if (whyNot.isEmpty()) {
+                out << "deleted " << n << " untracked videos" << Qt::endl;
+            } else {
+                out << "error: " << whyNot << " Where the folder is gone for good, leave it out of the command." << Qt::endl;
+                rc = 1;
+            }
         }
         const QHash<QString, int> c = db.trackStateCounts();
         const QVector<VideoInfo> videos = db.allVideos();
@@ -570,7 +578,7 @@ int main(int argc, char **argv)
         for (auto it = c.begin(); it != c.end(); ++it)
             out << " " << it.key() << "=" << it.value();
         out << Qt::endl;
-        QCoreApplication::exit(0);
+        QCoreApplication::exit(rc);
     }, Qt::QueuedConnection);
 
     quitOnTerminationSignals([] { QCoreApplication::exit(130); });

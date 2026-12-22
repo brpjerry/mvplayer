@@ -414,6 +414,7 @@ void AppController::openLibrary()
         refreshCounts();
     });
     connect(m_manager.get(), &ImportManager::libraryChanged, this, [this] { m_albumTimer.start(); });
+    connect(m_manager.get(), &ImportManager::awayFoldersChanged, this, &AppController::awayFoldersChanged);
     connect(m_manager.get(), &ImportManager::tagsWritten, this, &AppController::tagsWritten);
     connect(m_manager.get(), &ImportManager::videoAdded, this, [this] { m_albumTimer.start(); });
     connect(m_manager.get(), &ImportManager::videoRemoved, this, [this] { m_albumTimer.start(); });
@@ -463,6 +464,7 @@ void AppController::openLibrary()
     if (configured())
         m_manager->start();
     refreshCounts();
+    emit awayFoldersChanged();
 }
 
 void AppController::closeLibrary()
@@ -786,6 +788,7 @@ void AppController::applyMusicDirs(QStringList dirs)
         // drops the tracks of those that went.
         m_manager->setSettings(m_cfg);
         m_manager->rescan();
+        emit awayFoldersChanged(); // with no folder read yet it goes by the settings
     } else {
         openLibrary();
     }
@@ -1560,6 +1563,28 @@ int AppController::deleteUntracked()
     const int n = m_manager ? m_manager->deleteUntracked() : 0;
     refreshCounts();
     return n;
+}
+
+QVariantList AppController::awayFolders() const
+{
+    QVariantList out;
+    for (const LibraryScanner::AwayFolder &a : m_manager ? m_manager->awayFolders() : QVector<LibraryScanner::AwayFolder>()) {
+        out << QVariantMap{{QStringLiteral("path"), a.path}, {QStringLiteral("missing"), a.missing}, {QStringLiteral("tracks"), a.tracks}};
+    }
+    return out;
+}
+
+QString AppController::deletionBlocked() const
+{
+    return m_manager ? ImportManager::awayReason(m_manager->awayFolders()) : QString();
+}
+
+void AppController::takeFolderForGone(const QString &path)
+{
+    if (!m_manager)
+        return;
+    m_manager->takeForGone(path);
+    emit awayFoldersChanged();
 }
 
 bool AppController::fetchingSubtitles() const

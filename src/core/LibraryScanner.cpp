@@ -57,6 +57,64 @@ bool underAny(const QString &path, const QStringList &roots)
     return false;
 }
 
+bool isBare(const QString &dir)
+{
+    const QDir d(dir);
+    return !d.exists() || d.isEmpty(QDir::AllEntries | QDir::Hidden | QDir::System | QDir::NoDotAndDotDot);
+}
+
+// Which of the folders named are away (AwayFolder), going by the files the
+// walk has `seen` and the known tracks it did not come across, `left`.
+// `known`: whether the database has any track at all.
+QVector<AwayFolder> awayFolders(QStringList roots, const QSet<QString> &seen, const QVector<TrackInfo> &left, bool known,
+                                const QStringList &saidGone, Database &db)
+{
+    // The outer folders first: one that is away speaks for those inside it.
+    std::sort(roots.begin(), roots.end(), [](const QString &a, const QString &b) {
+        return a.size() != b.size() ? a.size() < b.size() : a < b;
+    });
+    QVector<AwayFolder> out;
+    QStringList away, there;
+    std::optional<QSet<qint64>> untracked; // read when it is needed
+    // A track that would be taken for gone, or that was (by an earlier
+    // version, or while its folder went away under a scan) and whose video
+    // is only waiting to be deleted for it.
+    const auto matters = [&](const TrackInfo &t) {
+        if (!t.absent)
+            return true;
+        if (!untracked)
+            untracked = db.untrackedVideoIds();
+        if (t.videoId > 0)
+            return untracked->contains(t.videoId);
+        if (t.state != QLatin1String("review"))
+            return false;
+        const QVector<VideoInfo> waits = db.candidacies(t);
+        return std::any_of(waits.begin(), waits.end(), [&](const VideoInfo &v) { return untracked->contains(v.id); });
+    };
+    for (const QString &root : std::as_const(roots)) {
+        const QStringList here{root};
+        const auto within = [&root](const QStringList &dirs) { return dirs.contains(root, pathCase) || underAny(root, dirs); };
+        if (within(saidGone) || within(away))
+            continue;
+        const bool music = std::any_of(seen.begin(), seen.end(), [&](const QString &f) { return underAny(f, here); });
+        if (music && !isBare(root)) {
+            there << root;
+            continue;
+        }
+        AwayFolder a{root, !QDir(root).exists(), 0};
+        a.tracks = int(std::count_if(left.begin(), left.end(), [&](const TrackInfo &t) { return underAny(t.path, here) && matters(t); }));
+        // With no track to its name it still matters where the folder is
+        // the library: missing, or a library read as empty that was not. (A
+        // name mistyped, another drive under it.) Inside a folder that was
+        // read well there is nothing more to it.
+        if (a.tracks > 0 || (!underAny(root, there) && (a.missing || (seen.isEmpty() && known)))) {
+            out << a;
+            away << root;
+        }
+    }
+    return out;
+}
+
 // Two files with the same bytes of audio and the same tags, wherever they are.
 QString contentKey(const TrackInfo &t)
 {
@@ -166,7 +224,8 @@ QVector<qint64> syncVideoTags(Database &db, const QList<TrackInfo> &tracks)
     return changed;
 }
 
-Result scan(const QStringList &libraryRoots, const QStringList &lookupRoots, Database &db, const std::atomic<bool> *cancel)
+Result scan(const QStringList &libraryRoots, const QStringList &lookupRoots, Database &db, const std::atomic<bool> *cancel,
+            const QStringList &saidGone)
 {
     Result res;
     const QStringList roots = normaliseRoots(libraryRoots + lookupRoots);
@@ -554,11 +613,31 @@ Result scan(const QStringList &libraryRoots, const QStringList &lookupRoots, Dat
     // it, are kept as absent: if the files come back, by the same path or
     // recognised at another, they take up their videos and results where
     // they left them. Their videos stay in the MV library meanwhile.
+    // Not those of a folder that is away as a whole: they stay as they are.
+    gone.removeIf([&](const TrackInfo &g) { return moved.contains(g.id); });
+    QStringList named;
+    for (const QString &r : libraryRoots + lookupRoots) {
+        const QString abs = QDir(r).absolutePath();
+        if (!r.isEmpty() && !named.contains(abs, pathCase))
+            named << abs;
+    }
+    std::copy_if(named.begin(), named.end(), std::back_inserter(res.bare), isBare);
+    std::copy_if(saidGone.begin(), saidGone.end(), std::back_inserter(res.back), [&seen](const QString &dir) {
+        return std::any_of(seen.begin(), seen.end(), [here = QStringList{dir}](const QString &f) { return underAny(f, here); });
+    });
+    res.away = awayFolders(named, seen, gone, !known.isEmpty(), saidGone, db);
+    QStringList away;
+    for (const AwayFolder &a : std::as_const(res.away))
+        away << a.path;
     for (const TrackInfo &g : std::as_const(gone)) {
-        if (!moved.contains(g.id) && !g.absent) {
-            db.setTrackAbsent(g.id, true);
-            ++res.removed;
+        if (g.absent)
+            continue;
+        if (underAny(g.path, away)) {
+            current.insert(g.id, g);
+            continue;
         }
+        db.setTrackAbsent(g.id, true);
+        ++res.removed;
     }
 
     res.videosChanged = syncVideoTags(db, current.values());

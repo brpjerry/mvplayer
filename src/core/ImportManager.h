@@ -188,13 +188,21 @@ public:
     // Videos that no track in the music folders has (see
     // Database::untrackedVideos), and their deletion: files, subtitles and
     // what was remembered of their tracks. Returns how many were deleted.
+    // None is while a music folder is away: `whyNot` then says so.
     QSet<qint64> untrackedIds() const;
-    int deleteUntracked();
+    int deleteUntracked(QString *whyNot = nullptr);
     // The user's verdict on one of them, outside review: it stays in the
     // library for good, or it is deleted. Deleting waits for the folders to
     // be read (false until then): that settles whether its tracks are gone.
     void keepUntracked(qint64 videoId);
-    bool deleteUntracked(qint64 videoId);
+    bool deleteUntracked(qint64 videoId, QString *whyNot = nullptr);
+    // The music folders that were missing or empty when they were last read:
+    // their tracks are kept as they were, and no untracked video is deleted.
+    // Until the folder is back, or the user says that it is gone for good:
+    // its tracks are then taken for gone, as those of a deleted file are.
+    QVector<LibraryScanner::AwayFolder> awayFolders() const;
+    void takeForGone(const QString &folder);
+    static QString awayReason(const QVector<LibraryScanner::AwayFolder> &away);
     void fetchSubtitles();
     bool fetchingSubtitles() const { return m_upgrading && m_subtitling; }
 
@@ -236,6 +244,7 @@ signals:
     void activityChanged();
     // The music library was read: tracks came, went or changed.
     void libraryChanged();
+    void awayFoldersChanged();
     // writeTags is done: how many files took the tags, and for each that
     // did not, its name and why.
     void tagsWritten(int written, const QStringList &failed);
@@ -277,6 +286,9 @@ private:
     void enqueue(qint64 trackId);
     // Deletes an untracked video with what is kept beside it.
     void removeUntracked(const VideoInfo &v);
+    // Why no untracked video may be deleted now; empty when it may. A folder
+    // that went away since it was last read has them read again.
+    QString whyNotDelete();
     // Re-import: deletes the track's videos (its own, and those under review
     // it is a candidate of) whose file is empty or missing. True when there
     // were any.
@@ -382,6 +394,11 @@ private:
     std::atomic<int> m_upgradeTotal{0};
     bool m_rescanWanted = false;
     bool m_started = false;
+    // What the last scan said of folders that are away, and the folders the
+    // user said are gone (for this run, or until they are back). Main thread.
+    QVector<LibraryScanner::AwayFolder> m_away;
+    QStringList m_bare;
+    QStringList m_saidGone;
     std::atomic<bool> m_writingTags{false};
 
     QSet<QString> m_claimed; // YouTube ids being imported right now (guarded by m_mutex)

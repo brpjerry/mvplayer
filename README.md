@@ -127,6 +127,14 @@ music library again, by the same path or recognised by its sound at
 another, the track is back with its video and everything found out about
 it, without a search.
 
+A music folder that is missing, or that has no music in it although it had
+some, is another matter: a drive that is not mounted looks just like that.
+Its tracks stay as they are, those that wait for a lookup go on waiting, and
+no untracked video is deleted for as long. Settings → Library names the
+folder and asks whether it is gone for good; only when you say so do its
+tracks leave the library. This goes for the base directory and for every
+folder you ticked, not for a folder inside one that was deleted.
+
 The videos of absent tracks stay in the library and play as before. The
 icon with a struck-through note in the top bar (next to the review one, with
 a count) shows them on their own, and the sidebar narrows them as it does
@@ -136,7 +144,8 @@ video, its thumbnail and subtitles, and what was remembered of its tracks,
 so that those are looked up afresh should they ever return. ✗ waits while
 the music folders are being read. Settings counts the untracked videos and
 offers to delete them all, the kept ones excepted. Headless:
-`--delete-untracked`.
+`--delete-untracked`; there is nobody to ask there, so with a folder missing
+or empty nothing is deleted and the run ends with an error that names it.
 
 ## Subtitles
 
@@ -497,6 +506,8 @@ Everything the importer decides is recorded in
   (under half the track, say) or as one from a small channel.
 - `retag`: tags written into music files by the tag editor (or `mvplayer-import
   tags`): which tags, which files, and the files that did not take them.
+- `folder-away` / `folder-gone`: a music folder that was found missing or
+  without music, its tracks kept; and one you said is gone for good.
 - `untracked-kept` / `untracked-deleted`: a video whose tracks are gone kept,
   or deleted (one at a time, or all of them from Settings).
 - `paused` / `resumed`: the request circuit breaker.

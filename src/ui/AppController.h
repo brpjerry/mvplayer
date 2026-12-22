@@ -117,6 +117,12 @@ class AppController : public QObject
     Q_PROPERTY(bool quitting READ quitting NOTIFY quittingChanged)
     // Videos that no track in the music folders has.
     Q_PROPERTY(int untrackedCount READ untrackedCount NOTIFY activityChanged)
+    // The music folders that are missing, or empty although they had music:
+    // [{path, missing, tracks}]. Their tracks are kept, and no untracked
+    // video is deleted (deletionBlocked says why; empty when one may be),
+    // until they are back or takeFolderForGone is told that they are gone.
+    Q_PROPERTY(QVariantList awayFolders READ awayFolders NOTIFY awayFoldersChanged)
+    Q_PROPERTY(QString deletionBlocked READ deletionBlocked NOTIFY awayFoldersChanged)
     // A YouTube Premium account's cookies.txt, kept beside the settings.
     Q_PROPERTY(bool hasCookies READ hasCookies NOTIFY settingsChanged)
     Q_PROPERTY(QString cookiesAdded READ cookiesAdded NOTIFY settingsChanged)
@@ -347,6 +353,9 @@ public:
     void setShuffle(bool on);
     int untrackedCount() const { return m_untrackedCount; }
     Q_INVOKABLE int deleteUntracked();
+    QVariantList awayFolders() const;
+    QString deletionBlocked() const;
+    Q_INVOKABLE void takeFolderForGone(const QString &path);
     void setSkipStillImages(bool v);
     void setIgnoreSmallChannels(bool v);
     void setMinSubscribers(int n);
@@ -495,6 +504,7 @@ public:
     void shutdown();
 
 signals:
+    void awayFoldersChanged();
     void channelListsChanged();
     void channelJudged(qint64 videoId, bool accept, const QString &track, const QString &reason);
     void channelPreviewDone();
