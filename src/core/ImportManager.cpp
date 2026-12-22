@@ -1374,6 +1374,8 @@ void ImportManager::adviceJob(qint64 videoId, qint64 trackId, bool again, const 
         u.picture = Judge::frames(video->path, video->duration, work.path(), &m_cancel);
     else
         u.picture.error = work.errorString();
+    if (m_cancel)
+        return;
     QVector<TrackInfo> others;
     for (const Database::Candidate &c : m_db->candidates(videoId)) {
         if (Database::trackKey(c.track) != key)

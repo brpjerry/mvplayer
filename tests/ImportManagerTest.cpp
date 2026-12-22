@@ -1,5 +1,6 @@
 #include "core/Database.h"
 #include "core/ImportManager.h"
+#include "core/Judge.h"
 #include "core/Util.h"
 
 #include <QtTest>
@@ -20,6 +21,7 @@ class FakeJudge : public QTcpServer
 {
 public:
     QVector<int> images; // of each question, in the order they came
+    bool hold = false;   // questions are taken, and not answered
 
     FakeJudge()
     {
@@ -46,6 +48,8 @@ public:
                     for (const QJsonValue &block : asked.value(QLatin1String("messages")).toArray().first().toObject().value(QLatin1String("content")).toArray())
                         n += block.toObject().value(QLatin1String("type")).toString() == QLatin1String("image");
                     images << n;
+                    if (hold)
+                        return;
                     const QJsonObject verdict{{"options", QJsonArray{QJsonObject{{"index", 1}, {"kind", "official music video"}, {"official_mv", true}, {"confidence", 0.9}}}},
                                               {"verdict", "accept"}, {"chosen", 1}, {"confidence", 0.9}, {"reason", "it is"}};
                     const QJsonObject message{{"content", QJsonArray{QJsonObject{{"type", "text"}, {"text", QString::fromUtf8(QJsonDocument(verdict).toJson())}}}},
@@ -411,12 +415,33 @@ private slots:
         QCOMPARE(judge.images, QVector<int>(songs.size(), 5));
         QTRY_VERIFY(lib.adviceFolders().isEmpty());
 
-        // Asked again, and the app closes with the questions under way.
+        // Asked again (none of the answers is kept), and the app closes with
+        // as many questions under way as are asked at once.
+        QVERIFY(QDir(ImportManager::cacheDir(lib.mv)).removeRecursively());
+        judge.hold = true;
         for (const QString &song : std::as_const(songs))
             lib.importer->askJudge(video, tracks.value(song).id, true);
-        QTRY_VERIFY_WITH_TIMEOUT(!lib.adviceFolders().isEmpty(), 30000);
+        QTRY_COMPARE_WITH_TIMEOUT(judge.images.size(), songs.size() + settings.judgeThreads, 60000);
+        QCOMPARE(lib.adviceFolders().size(), settings.judgeThreads);
         lib.importer->stop();
         QVERIFY(lib.adviceFolders().isEmpty());
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // A frame that cannot be read is an error, not a question with fewer
+    // pictures than were taken.
+    void frameThatCannotBeRead()
+    {
+        QTemporaryDir dir;
+        Judge::Upload u;
+        u.picture.valid = true;
+        u.picture.frames = {dir.filePath(QStringLiteral("0.jpg")), dir.filePath(QStringLiteral("1.jpg"))};
+        QFile first(u.picture.frames.first());
+        QVERIFY(first.open(QIODevice::WriteOnly) && first.write("a picture") > 0);
+        first.close();
+        QString error;
+        QVERIFY(Judge::verdictContent(TrackInfo(), {}, {u}, &error).isEmpty());
+        QVERIFY(!error.isEmpty());
     }
 };
 
