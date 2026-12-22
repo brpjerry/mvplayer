@@ -190,6 +190,9 @@ void addTag(QStringList &args, const QString &key, const QString &value)
 
 void addTags(QStringList &args, const TrackInfo &t, const QString &ytId)
 {
+    // These alone: a file written again may be tagged as another track's.
+    // (":g": without it the streams would lose theirs too.)
+    args << QStringLiteral("-map_metadata:g") << QStringLiteral("-1");
     addTag(args, QStringLiteral("title"), t.title);
     addTag(args, QStringLiteral("artist"), t.artist);
     addTag(args, QStringLiteral("album_artist"), t.albumArtist);
