@@ -352,6 +352,12 @@ private:
     bool keepYoutubeAudio(const VideoInfo &video, const TrackInfo &track, QString *error);
     bool putLibraryAudioIn(const VideoInfo &video, const TrackInfo &track, const AudioAlign::Result &align,
                            const ImportSettings &cfg, QString *error, bool review = false);
+    // A video of the library becomes this track's: it plays the track's audio
+    // (`own`) or YouTube's, and is listed under the track. Its claim is held.
+    bool giveVideoTo(const VideoInfo &video, const TrackInfo &track, const AudioAlign::Result &align, bool own,
+                     const ImportSettings &cfg, QString *error);
+    // What was built for an upload goes, unless the library has it as a video.
+    void dropOutput(const QString &ytId, const QString &file, const QString &thumb);
     void upgradeVideos(const ImportSettings &cfg);
     void subtitleVideos(const ImportSettings &cfg);
     // "done" when the video was rebuilt, "skipped" when it is as good as it

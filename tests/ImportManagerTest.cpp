@@ -1,3 +1,4 @@
+#include "core/AudioAlign.h"
 #include "core/Database.h"
 #include "core/ImportManager.h"
 #include "core/Judge.h"
@@ -70,10 +71,11 @@ bool ffmpeg(const QStringList &args)
 }
 
 // Stands in for yt-dlp: this program again, started with MVPLAYER_TEST_SITE
-// naming a folder. It offers the account's audio (site.opus there) and
-// subtitles for every video. What it is asked for is noted there
-// ("<video>.<offer|audio|subs>"), and is not answered while there is a file
-// of that name with "hold-" before it.
+// naming a folder. A search finds what search.json there lists. An upload is
+// <video>.opus and <video>.mkv; without the first, its audio is site.opus.
+// The account's audio and subtitles are offered for every video. What it is
+// asked for is noted there ("<video>.<listen|video|offer|audio|subs>"), and
+// is not answered while there is a file of that name with "hold-" before it.
 class FakeSite
 {
 public:
@@ -100,8 +102,16 @@ public:
     static int run(const QStringList &args)
     {
         const QDir dir(qEnvironmentVariable("MVPLAYER_TEST_SITE"));
-        const QString what = args.last().section(QStringLiteral("watch?v="), 1)
-            + (args.contains(QStringLiteral("-J")) ? QStringLiteral(".offer") : args.contains(QStringLiteral("--write-subs")) ? QStringLiteral(".subs") : QStringLiteral(".audio"));
+        if (!args.filter(QStringLiteral("ytsearch")).isEmpty()) {
+            QFile found(dir.filePath(QStringLiteral("search.json")));
+            std::puts(found.open(QIODevice::ReadOnly) ? found.readAll().constData() : R"({"entries": []})");
+            return 0;
+        }
+        const QString video = args.last().section(QStringLiteral("watch?v="), 1);
+        const QString name = QFileInfo(args.value(args.indexOf(QStringLiteral("-o")) + 1)).fileName();
+        const QString what = video + (args.contains(QStringLiteral("-J")) ? QStringLiteral(".offer") : args.contains(QStringLiteral("--write-subs")) ? QStringLiteral(".subs")
+                                      : name.startsWith(QLatin1String("audio.")) ? QStringLiteral(".listen") : name.startsWith(QLatin1String("video.")) ? QStringLiteral(".video")
+                                                                                                                                                      : QStringLiteral(".audio"));
         touch(dir.filePath(what));
         for (int i = 0; i < 1500 && dir.exists(QStringLiteral("hold-") + what); ++i)
             QThread::msleep(20);
@@ -115,6 +125,15 @@ public:
             return QFile::copy(dir.filePath(QStringLiteral("site.opus")), out.filePath(QStringLiteral("premium.opus")))
                 && info.open(QIODevice::WriteOnly) && info.write(R"({"abr": 250, "acodec": "opus"})") > 0 ? 0 : 1;
         }
+        if (what.endsWith(QLatin1String(".listen"))) {
+            QFile info(out.filePath(QStringLiteral("audio.info.json")));
+            const QString own = dir.filePath(video + QStringLiteral(".opus"));
+            return QFile::copy(QFile::exists(own) ? own : dir.filePath(QStringLiteral("site.opus")), out.filePath(QStringLiteral("audio.opus")))
+                && info.open(QIODevice::WriteOnly)
+                && info.write(QStringLiteral(R"({"abr": 96, "acodec": "opus", "title": "%1", "channel": "Somebody"})").arg(video).toUtf8()) > 0 ? 0 : 1;
+        }
+        if (what.endsWith(QLatin1String(".video")))
+            return QFile::copy(dir.filePath(video + QStringLiteral(".mkv")), out.filePath(QStringLiteral("video.mkv"))) ? 0 : 1;
         QFile subs(out.filePath(QStringLiteral("subs.en.srv3")));
         return subs.open(QIODevice::WriteOnly)
             && subs.write(R"(<?xml version="1.0" encoding="utf-8" ?><timedtext format="3"><body><p t="1000" d="2000">Hello</p></body></timedtext>)") > 0 ? 0 : 1;
@@ -122,9 +141,51 @@ public:
 
 private:
     static bool touch(const QString &path) { return QFile(path).open(QIODevice::WriteOnly); }
-    QString file(const QString &name) const { return QDir(m_dir).filePath(name); }
     QString m_dir;
+
+public:
+    QString file(const QString &name) const { return QDir(m_dir).filePath(name); }
 };
+
+// 40 seconds of music, another song for every `pitch`: a source for ffmpeg.
+QString song(int pitch)
+{
+    return QStringLiteral("aevalsrc=0.3*sin(2*PI*t*(%1+%2*mod(floor(t/1.5)\\,7)))+0.2*sin(2*PI*t*(%1*1.5+%2*mod(floor(t/2)\\,5))):s=48000:d=40").arg(pitch).arg(pitch / 7);
+}
+
+// Such a song as a FLAC file, last changed an hour ago.
+bool writeFlac(const QString &path, int pitch, const QString &title, const QString &artist, const QString &album)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    if (!ffmpeg({QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), song(pitch), QStringLiteral("-metadata"), QStringLiteral("title=") + title,
+                 QStringLiteral("-metadata"), QStringLiteral("artist=") + artist, QStringLiteral("-metadata"), QStringLiteral("album=") + album, path}))
+        return false;
+    QFile f(path);
+    return f.open(QIODevice::ReadWrite) && f.setFileTime(QDateTime::currentDateTime().addSecs(-3600), QFileDevice::FileModificationTime);
+}
+
+// How much of a video's audio stream is demonstrably this file's (0..1).
+double sameAs(const QString &video, int stream, const QString &song)
+{
+    std::vector<int16_t> theirs, ours;
+    QString error;
+    if (!AudioAlign::decodeMono(video, &theirs, nullptr, &error, stream) || !AudioAlign::decodeMono(song, &ours, nullptr, &error))
+        return -1;
+    const AudioAlign::Result r = AudioAlign::align(ours, theirs);
+    return r.goodSec / r.trackSec;
+}
+
+// What ffprobe says of a file.
+QString probed(const QString &file, const QString &entries, const QString &streams = {})
+{
+    QProcess p;
+    QStringList args{QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-show_entries"), entries, QStringLiteral("-of"), QStringLiteral("csv=p=0"), file};
+    if (!streams.isEmpty())
+        args = QStringList{QStringLiteral("-select_streams"), streams} + args;
+    p.start(toolPath(QStringLiteral("ffprobe")), args);
+    p.waitForFinished();
+    return QString::fromUtf8(p.readAllStandardOutput()).split(QLatin1Char('\n'), Qt::SkipEmptyParts).join(QLatin1Char(' ')).remove(QLatin1Char('\r'));
+}
 
 // The importer on libraries made up in a temporary folder. Nothing here asks
 // YouTube or a real judge: no track is looked up, or a stand-in answers.
@@ -217,6 +278,46 @@ class ImportManagerTest : public QObject
                 db->addCandidate(id, t, 0, 1, QString());
             db->setTrackResult(t.id, review ? QStringLiteral("review") : QStringLiteral("done"), review ? 0 : id, QString());
             return id;
+        }
+        // The video of a track of the library, with the audio of `pitch` as
+        // YouTube's and, `own`, the track's own before it.
+        qint64 giveMusicVideo(const QString &path, const QString &ytId, int pitch, bool own)
+        {
+            const TrackInfo t = db->tracksByPath().value(path);
+            VideoInfo v;
+            v.ytId = ytId;
+            v.ytTitle = QStringLiteral("Upload ") + ytId;
+            v.title = t.title;
+            v.artist = t.artist;
+            v.album = t.album;
+            v.path = mv + QStringLiteral("/%1 [%2].mkv").arg(t.title, ytId);
+            v.duration = 40;
+            v.width = 160;
+            v.height = 90;
+            v.ytAbr = 96;
+            v.audioSource = own ? QStringLiteral("library") : QStringLiteral("youtube");
+            v.ytStream = own ? 1 : 0;
+            if (own) {
+                v.reviewStart = 7;
+                v.spans = {{7, 40, 7}};
+            }
+            QStringList args{QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), QStringLiteral("testsrc2=s=160x90:r=10:d=40"),
+                             QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), song(pitch), QStringLiteral("-i"), path, QStringLiteral("-map"), QStringLiteral("0:v")};
+            if (own)
+                args << QStringLiteral("-map") << QStringLiteral("2:a") << QStringLiteral("-c:a:0") << QStringLiteral("flac");
+            args << QStringLiteral("-map") << QStringLiteral("1:a") << (own ? QStringLiteral("-c:a:1") : QStringLiteral("-c:a:0")) << QStringLiteral("libopus")
+                 << QStringLiteral("-c:v") << QStringLiteral("libx264") << QStringLiteral("-metadata") << QStringLiteral("title=") + t.title << v.path;
+            if (t.id <= 0 || !ffmpeg(args))
+                return 0;
+            const qint64 id = db->insertVideo(v);
+            db->setTrackResult(t.id, QStringLiteral("done"), id, QString());
+            return id;
+        }
+        std::optional<VideoInfo> videoOf(const QString &path) const { return db->video(db->tracksByPath().value(path).videoId); }
+        bool replace(qint64 videoId, const QString &ytId)
+        {
+            QSignalSpy idle(importer.get(), &ImportManager::idle);
+            return importer->replaceWith(videoId, ytId) && idle.wait(60000);
         }
         bool hasFile(qint64 videoId) const
         {
@@ -540,9 +641,9 @@ private slots:
         Library lib;
         const FakeSite site(lib.tmp.filePath(QStringLiteral("site")));
         QVERIFY(site.ready());
-        const auto song = [&lib](const char *name) { return lib.music + QStringLiteral("/A/%1.wav").arg(QLatin1String(name)); };
+        const auto file = [&lib](const char *name) { return lib.music + QStringLiteral("/A/%1.wav").arg(QLatin1String(name)); };
         for (const char *name : {"plain", "back", "gone", "later", "unsubbed"})
-            QVERIFY(writeSong(song(name)));
+            QVERIFY(writeSong(file(name)));
         QFile cookies(lib.tmp.filePath(QStringLiteral("cookies.txt")));
         QVERIFY(cookies.open(QIODevice::WriteOnly) && cookies.write("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\ttest\n") > 0);
         cookies.close();
@@ -553,11 +654,11 @@ private slots:
         lib.importer->setSettings(settings);
         lib.importer->setKeepsUndo(true);
         QVERIFY(lib.settle());
-        const qint64 plain = lib.giveRealVideo(song("plain"), QStringLiteral("plain"));
-        const qint64 back = lib.giveRealVideo(song("back"), QStringLiteral("back"), true);
-        const qint64 gone = lib.giveRealVideo(song("gone"), QStringLiteral("gone"));
-        const qint64 later = lib.giveRealVideo(song("later"), QStringLiteral("later"));
-        const qint64 unsubbed = lib.giveRealVideo(song("unsubbed"), QStringLiteral("unsubbed"));
+        const qint64 plain = lib.giveRealVideo(file("plain"), QStringLiteral("plain"));
+        const qint64 back = lib.giveRealVideo(file("back"), QStringLiteral("back"), true);
+        const qint64 gone = lib.giveRealVideo(file("gone"), QStringLiteral("gone"));
+        const qint64 later = lib.giveRealVideo(file("later"), QStringLiteral("later"));
+        const qint64 unsubbed = lib.giveRealVideo(file("unsubbed"), QStringLiteral("unsubbed"));
         QVERIFY(plain > 0 && back > 0 && gone > 0 && later > 0 && unsubbed > 0);
         const QString goneFolder = lib.mv + QStringLiteral("/gone"), laterFolder = lib.mv + QStringLiteral("/later"), unsubbedFolder = lib.mv + QStringLiteral("/unsubbed");
 
@@ -565,7 +666,7 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(lib.importer->undoAvailable(), 30000);
         QVERIFY(!lib.db->video(back)->review);
         // The songs of three videos leave the library: they are untracked.
-        QVERIFY(QFile::remove(song("gone")) && QFile::remove(song("later")) && QFile::remove(song("unsubbed")));
+        QVERIFY(QFile::remove(file("gone")) && QFile::remove(file("later")) && QFile::remove(file("unsubbed")));
         QVERIFY(lib.settle());
         QCOMPARE(lib.importer->untrackedIds(), QSet<qint64>({gone, later, unsubbed}));
 
@@ -605,6 +706,135 @@ private slots:
         QVERIFY(QFile::exists(lib.mv + QStringLiteral("/plain/plain [plain].en.srt")));
         QVERIFY(!lib.db->video(unsubbed));
         QCOMPARE(QDir(unsubbedFolder).entryList(QDir::Files), QStringList{QStringLiteral("other.mkv")});
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // Replace… with an upload that is another track's video (J3): it is this
+    // track's from then on, with its audio where that fits, YouTube's where
+    // it does not, its tags and its timing. The choice counts as accepted.
+    void replaceWithAnotherTracksVideo()
+    {
+        Library lib;
+        const FakeSite site(lib.tmp.filePath(QStringLiteral("site")));
+        const QString alpha = lib.music + QStringLiteral("/alpha.flac"), beta = lib.music + QStringLiteral("/beta.flac"), gamma = lib.music + QStringLiteral("/gamma.flac");
+        QVERIFY(writeFlac(alpha, 262, QStringLiteral("Alpha"), QStringLiteral("Ann"), QStringLiteral("One")));
+        QVERIFY(writeFlac(beta, 392, QStringLiteral("Beta"), QStringLiteral("Ann"), QStringLiteral("Two")));
+        QVERIFY(writeFlac(gamma, 330, QStringLiteral("Gamma"), QStringLiteral("Ann"), QStringLiteral("Three")));
+        lib.importer->setSettings(lib.settings());
+        QVERIFY(lib.settle());
+        // Alpha has the video of Beta's song.
+        const qint64 shared = lib.giveMusicVideo(alpha, QStringLiteral("shared"), 392, true);
+        const qint64 betas = lib.giveMusicVideo(beta, QStringLiteral("betas"), 523, false), gammas = lib.giveMusicVideo(gamma, QStringLiteral("gammas"), 587, false);
+        QVERIFY(shared > 0 && betas > 0 && gammas > 0);
+        const QString betasFile = lib.db->video(betas)->path;
+        const TrackInfo betaTrack = lib.db->tracksByPath().value(beta);
+        lib.db->rejectVideoFor(betaTrack, QStringLiteral("shared")); // turned down once, and wanted after all
+
+        QVERIFY(lib.replace(betas, QStringLiteral("shared")));
+        std::optional<VideoInfo> v = lib.videoOf(beta);
+        QVERIFY(v && v->id == shared && v->vouched && !v->review);
+        QVERIFY(!lib.videoOf(alpha) && !lib.db->video(betas) && !QFile::exists(betasFile));
+        QVERIFY(!lib.db->videoRejectedFor(betaTrack, QStringLiteral("shared")));
+        QCOMPARE(v->title + v->album, QStringLiteral("BetaTwo"));
+        QCOMPARE(probed(v->path, QStringLiteral("format_tags=title")), QStringLiteral("Beta"));
+        QCOMPARE(v->audioSource, QStringLiteral("library"));
+        QCOMPARE(probed(v->path, QStringLiteral("stream=codec_name"), QStringLiteral("a")), QStringLiteral("flac opus"));
+        QVERIFY2(sameAs(v->path, 0, beta) > 0.9, "the file does not play Beta");
+        QVERIFY(qAbs(videoTimeOfTrack(v->spans, v->reviewStart, 20) - 20) < 0.1);
+
+        // Not Gamma's song, taken all the same: it keeps its own audio.
+        QVERIFY(lib.replace(gammas, QStringLiteral("shared")));
+        v = lib.videoOf(gamma);
+        QVERIFY(v && v->id == shared && v->vouched && !lib.videoOf(beta));
+        QCOMPARE(v->title, QStringLiteral("Gamma"));
+        QCOMPARE(probed(v->path, QStringLiteral("format_tags=title")), QStringLiteral("Gamma"));
+        QCOMPARE(v->audioSource, QStringLiteral("youtube"));
+        QCOMPARE(probed(v->path, QStringLiteral("stream=codec_name"), QStringLiteral("a")), QStringLiteral("opus"));
+        QVERIFY(v->spans.isEmpty() && v->reviewStart == 0);
+
+        // Nor Alpha's, from a video that had YouTube's audio alone already.
+        const qint64 alphas = lib.giveMusicVideo(alpha, QStringLiteral("alphas"), 587, false);
+        QVERIFY(alphas > 0 && lib.replace(alphas, QStringLiteral("shared")));
+        v = lib.videoOf(alpha);
+        QVERIFY(v && v->id == shared && !lib.videoOf(gamma));
+        QCOMPARE(probed(v->path, QStringLiteral("format_tags=title")), QStringLiteral("Alpha"));
+        QCOMPARE(probed(v->path, QStringLiteral("stream=codec_name"), QStringLiteral("a")), QStringLiteral("opus"));
+        QVERIFY(!site.asked(QStringLiteral("shared.video"))); // it was there
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // Replace… with an upload that has 20 seconds before the song: where the
+    // song sits in the video is known, so that switching from the song to
+    // its video goes on at the same moment.
+    void replaceWithAnUploadThatHasAnIntro()
+    {
+        Library lib;
+        const FakeSite site(lib.tmp.filePath(QStringLiteral("site")));
+        const QString beta = lib.music + QStringLiteral("/beta.flac");
+        QVERIFY(writeFlac(beta, 392, QStringLiteral("Beta"), QStringLiteral("Ann"), QStringLiteral("Two")));
+        lib.importer->setSettings(lib.settings());
+        QVERIFY(lib.settle());
+        const qint64 old = lib.giveMusicVideo(beta, QStringLiteral("old"), 523, false);
+        QVERIFY(old > 0);
+        QVERIFY(ffmpeg({QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), QStringLiteral("aevalsrc=0.2*sin(2*PI*t*140)*sin(2*PI*t*3):s=48000:d=20"),
+                        QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), song(392), QStringLiteral("-filter_complex"), QStringLiteral("[0:a][1:a]concat=n=2:v=0:a=1"),
+                        QStringLiteral("-c:a"), QStringLiteral("libopus"), site.file(QStringLiteral("intro.opus"))}));
+        QVERIFY(ffmpeg({QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), QStringLiteral("testsrc2=s=160x90:r=10:d=60"),
+                        QStringLiteral("-c:v"), QStringLiteral("libx264"), site.file(QStringLiteral("intro.mkv"))}));
+
+        QVERIFY(lib.replace(old, QStringLiteral("intro")));
+        const std::optional<VideoInfo> v = lib.videoOf(beta);
+        QVERIFY(v && v->ytId == QLatin1String("intro") && v->vouched && !lib.db->video(old));
+        QCOMPARE(v->audioSource, QStringLiteral("library"));
+        QVERIFY(qAbs(v->reviewStart - 20) < 0.5);
+        QVERIFY(qAbs(videoTimeOfTrack(v->spans, v->reviewStart, 10) - 30) < 0.1);
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // The upload is chosen for one track while an import brings it in for
+    // another of the same name: one of them waits for the other, and there is
+    // one video of it, with a file that plays.
+    void replaceWhileTheUploadIsImported()
+    {
+        qputenv("MVPLAYER_NO_MUSICBRAINZ", "1");
+        qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
+        const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_NO_MUSICBRAINZ"); qunsetenv("MVPLAYER_MIN_TRACK_SECS"); });
+        Library lib;
+        const FakeSite site(lib.tmp.filePath(QStringLiteral("site")));
+        const QString looked = lib.music + QStringLiteral("/look/five.flac"), other = lib.music + QStringLiteral("/other/five.flac");
+        QVERIFY(writeFlac(other, 330, QStringLiteral("Five"), QStringLiteral("Dee"), QStringLiteral("Live")));
+        ImportSettings settings = lib.settings();
+        settings.musicDirs = {lib.music + QStringLiteral("/look")};
+        settings.skipStillImages = false;
+        QVERIFY(QDir().mkpath(settings.musicDirs.first()));
+        lib.importer->setSettings(settings);
+        QVERIFY(lib.settle());
+        const qint64 old = lib.giveMusicVideo(other, QStringLiteral("old"), 523, false);
+        QVERIFY(old > 0);
+        QFile found(site.file(QStringLiteral("search.json")));
+        QVERIFY(found.open(QIODevice::WriteOnly)
+                && found.write(R"({"entries": [{"id": "up", "ie_key": "Youtube", "title": "Dee - Five", "channel": "Dee", "duration": 40, "view_count": 1000, "channel_is_verified": true}]})") > 0);
+        found.close();
+        QVERIFY(ffmpeg({QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), song(262), QStringLiteral("-c:a"), QStringLiteral("libopus"), site.file(QStringLiteral("up.opus"))}));
+        QVERIFY(ffmpeg({QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), QStringLiteral("testsrc2=s=160x90:r=10:d=40"),
+                        QStringLiteral("-c:v"), QStringLiteral("libx264"), site.file(QStringLiteral("up.mkv"))}));
+
+        QVERIFY(site.hold(QStringLiteral("up.video")));
+        QVERIFY(writeFlac(looked, 262, QStringLiteral("Five"), QStringLiteral("Dee"), QStringLiteral("Single")));
+        QSignalSpy idle(lib.importer.get(), &ImportManager::idle);
+        lib.importer->rescan();
+        QTRY_VERIFY_WITH_TIMEOUT(site.asked(QStringLiteral("up.video")), 30000);
+        QVERIFY(lib.importer->replaceWith(old, QStringLiteral("up")));
+        QTest::qWait(1000); // (it has reached the upload, or waits for it)
+        QVERIFY(site.release(QStringLiteral("up.video")));
+        QVERIFY(idle.wait(60000));
+
+        const std::optional<VideoInfo> v = lib.db->videoByYtId(QStringLiteral("up"));
+        QVERIFY(v.has_value());
+        QVERIFY(QFile::exists(v->path));
+        QCOMPARE(probed(v->path, QStringLiteral("stream=codec_name"), QStringLiteral("v")), QStringLiteral("h264"));
+        QCOMPARE(lib.db->tracksForVideo(v->id).size(), 1);
+        QVERIFY(!lib.db->video(old));
     }
 };
 

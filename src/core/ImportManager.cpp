@@ -29,6 +29,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <utility>
 
 namespace {
 
@@ -817,17 +818,51 @@ bool ImportManager::putLibraryAudioIn(const VideoInfo &video, const TrackInfo &t
 // file carried goes, and the video is out of review.
 bool ImportManager::keepYoutubeAudio(const VideoInfo &video, const TrackInfo &track, QString *error)
 {
-    if (!Muxer::keepAudio(video.path, -1, video.ytStream, track, video.ytId, &m_cancel, error))
+    // Written again even where it has no other audio: it is tagged as this track.
+    Muxer::Plan plan;
+    plan.videoFile = plan.ytAudioFile = plan.outFile = video.path;
+    plan.ytAudioStream = video.ytStream;
+    plan.track = track;
+    plan.ytId = video.ytId;
+    if (!Muxer::mux(plan, &m_cancel, nullptr, error))
         return false;
     VideoInfo v = video;
     v.audioSource = QStringLiteral("youtube");
     v.audioDetail = QStringLiteral("YouTube");
     v.ytStream = 0;
     v.review = false;
+    v.reviewStart = v.reviewEnd = 0; // (where another track's audio was)
     v.spans.clear();
     m_db->updateVideoMedia(v);
     emit videoChanged(v.id);
     return true;
+}
+
+bool ImportManager::giveVideoTo(const VideoInfo &video, const TrackInfo &track, const AudioAlign::Result &align, bool own,
+                                const ImportSettings &cfg, QString *error)
+{
+    if (!(own ? putLibraryAudioIn(video, track, align, cfg, error) : keepYoutubeAudio(video, track, error)))
+        return false;
+    if (auto v = m_db->video(video.id)) {
+        v->title = track.title;
+        v->artist = track.artist;
+        v->albumArtist = track.albumArtist;
+        v->album = track.album;
+        v->genre = track.genre;
+        v->year = track.year;
+        v->trackNo = track.trackNo;
+        v->tags = track.tags;
+        m_db->updateVideoTags(*v);
+    }
+    return true;
+}
+
+void ImportManager::dropOutput(const QString &ytId, const QString &file, const QString &thumb)
+{
+    if (!m_db->lacksVideo(ytId))
+        return;
+    QFile::remove(file);
+    QFile::remove(thumb);
 }
 
 void ImportManager::clearAway(const VideoInfo &v)
@@ -2633,7 +2668,35 @@ void ImportManager::replaceWithJob(const VideoInfo &video, const TrackInfo &trac
         st.stage = ok ? QStringLiteral("Replaced") : QStringLiteral("Not replaced");
         st.detail = message;
         qInfo().noquote() << QStringLiteral("[replace] %1 — %2: %3 (%4)").arg(st.artist, st.title, st.stage, message);
+        if (ok)
+            m_db->unrejectVideoFor(track, ytId); // wanted after all, where it was turned down before
         emit jobChanged(st);
+    };
+
+    // Nothing else works on the chosen upload meanwhile. An import that is
+    // bringing it in is waited for, and what it brought is used.
+    report(QStringLiteral("Starting"));
+    if (!claimVideo(ytId))
+        return; // cancelled
+    bool holding = true;
+    const auto letGo = [&] {
+        if (std::exchange(holding, false))
+            releaseVideo(ytId);
+    };
+    const auto release = qScopeGuard(letGo);
+
+    // The video the track has by now (a lookup or a verdict may have come
+    // first), where that is not the chosen one. One under review is not its
+    // video yet: see withdraw().
+    const auto itsVideo = [&]() -> std::optional<VideoInfo> {
+        const std::optional<TrackInfo> now = m_db->track(track.id);
+        std::optional<VideoInfo> had = now && now->videoId > 0 ? m_db->video(now->videoId) : std::nullopt;
+        return had && !had->review && had->ytId != ytId ? had : std::nullopt;
+    };
+    const auto remove = [&](const VideoInfo &old) {
+        m_db->removeVideo(old.id);
+        removeVideoFiles(old);
+        emit videoRemoved(old.id);
     };
 
     // The upload the user chose is the track's video, accepted. The video
@@ -2642,11 +2705,9 @@ void ImportManager::replaceWithJob(const VideoInfo &video, const TrackInfo &trac
     // that had the chosen video until now looks for another.
     auto takeOver = [&](qint64 newId, const QString &newTitle) {
         QJsonArray gone;
-        if (!video.review && video.id != newId) {
-            m_db->removeVideo(video.id);
-            removeVideoFiles(video);
-            emit videoRemoved(video.id);
-            gone.append(QJsonObject{{QStringLiteral("videoId"), video.id}, {QStringLiteral("id"), video.ytId}, {QStringLiteral("title"), video.ytTitle}});
+        if (const std::optional<VideoInfo> old = itsVideo()) {
+            remove(*old);
+            gone.append(QJsonObject{{QStringLiteral("videoId"), old->id}, {QStringLiteral("id"), old->ytId}, {QStringLiteral("title"), old->ytTitle}});
         }
         const bool requeue = !m_db->unlinkOthers(newId, track).isEmpty();
         m_db->setTrackResult(track.id, QStringLiteral("done"), newId, QStringLiteral("you chose “%1”").arg(newTitle));
@@ -2655,6 +2716,7 @@ void ImportManager::replaceWithJob(const VideoInfo &video, const TrackInfo &trac
             if (o.id != newId)
                 gone.append(QJsonObject{{QStringLiteral("videoId"), o.id}, {QStringLiteral("id"), o.ytId}, {QStringLiteral("title"), o.ytTitle}});
         }
+        letGo(); // (withdraw claims those: never two at once)
         withdraw(track, was);
         appendLog({{QStringLiteral("event"), QStringLiteral("replace")}, {QStringLiteral("trackId"), track.id},
                    {QStringLiteral("track"), track.title}, {QStringLiteral("artist"), track.artist}, {QStringLiteral("album"), track.album},
@@ -2671,18 +2733,39 @@ void ImportManager::replaceWithJob(const VideoInfo &video, const TrackInfo &trac
             if (std::none_of(candidates.begin(), candidates.end(), [&](const Database::Candidate &c) {
                     return Database::trackKey(c.track) == Database::trackKey(track); }))
                 m_db->addCandidate(there->id, track, 0, 0, QString());
+            const std::optional<VideoInfo> old = itsVideo();
+            letGo(); // (approveJob claims it)
             approveJob(there->id, track.id, cfg);
             const std::optional<TrackInfo> now = m_db->track(track.id);
             if (!now || now->videoId != there->id) {
                 finish(false, QStringLiteral("“%1” could not be made the track's video").arg(there->ytTitle));
                 return;
             }
-            if (!video.review && video.id != there->id) {
-                m_db->removeVideo(video.id);
-                removeVideoFiles(video);
-                emit videoRemoved(video.id);
-            }
+            if (old)
+                remove(*old);
         } else {
+            // Made this track's like a video an import takes over (F3), before
+            // anything is taken from the track or from the one that had it.
+            report(QStringLiteral("Checking audio"), -1, there->ytTitle);
+            QString error;
+            std::vector<int16_t> trackPcm, pcm;
+            AudioAlign::Result ar;
+            bool own = false;
+            if (cfg.replaceAudio && libraryIsBetter(track, storedYoutubeQuality(*there)) && AudioAlign::decodeMono(track.path, &trackPcm, &m_cancel, &error)
+                && AudioAlign::decodeMono(there->path, &pcm, &m_cancel, &error, there->ytStream)) {
+                ar = AudioAlign::align(trackPcm, pcm);
+                own = audioMatches(ar) && audioReplaceable(ar);
+            }
+            if (m_cancel)
+                return;
+            report(own ? QStringLiteral("Muxing library audio") : QStringLiteral("Muxing"), -1, there->ytTitle);
+            VideoInfo chosen = *there;
+            chosen.vouched = true; // the choice is a verdict (J3)
+            if (!giveVideoTo(chosen, track, ar, own, cfg, &error)) {
+                if (!m_cancel)
+                    finish(false, QStringLiteral("could not build the file: %1").arg(error));
+                return;
+            }
             takeOver(there->id, there->ytTitle);
         }
         emit videoChanged(there->id);
@@ -2767,7 +2850,8 @@ void ImportManager::replaceWithJob(const VideoInfo &video, const TrackInfo &trac
     plan.replaceAudio = heard && cfg.replaceAudio && audioMatches(ar) && audioReplaceable(ar) && libraryIsBetter(track, youtubeQuality(ytInfo));
     report(plan.replaceAudio ? QStringLiteral("Muxing library audio") : QStringLiteral("Muxing"), -1, title);
     QString audioDetail;
-    if (!Muxer::mux(plan, &m_cancel, &audioDetail, &error)) {
+    Muxer::ReviewSpan span;
+    if (!Muxer::mux(plan, &m_cancel, &audioDetail, &error, &span)) {
         if (m_cancel)
             return;
         finish(false, QStringLiteral("could not build the file: %1").arg(error));
@@ -2792,8 +2876,7 @@ void ImportManager::replaceWithJob(const VideoInfo &video, const TrackInfo &trac
             qWarning().noquote() << "[replace] no subtitles for" << ytId << ":" << why;
     }
     if (m_cancel) {
-        QFile::remove(outFile);
-        QFile::remove(outThumb);
+        dropOutput(ytId, outFile, outThumb);
         return;
     }
 
@@ -2816,6 +2899,10 @@ void ImportManager::replaceWithJob(const VideoInfo &video, const TrackInfo &trac
     v.audioSource = plan.replaceAudio ? QStringLiteral("library") : QStringLiteral("youtube");
     v.ytStream = plan.replaceAudio ? 1 : 0;
     v.audioDetail = audioDetail;
+    v.vouched = true; // the choice is a verdict (J3)
+    v.reviewStart = span.start;
+    v.reviewEnd = span.end;
+    v.spans = span.spans;
     v.ytAbr = YtDlp::audioKbps(ytInfo);
     v.ytTitle = title;
     v.ytChannel = channel;
@@ -2830,8 +2917,7 @@ void ImportManager::replaceWithJob(const VideoInfo &video, const TrackInfo &trac
     v.addedAt = QDateTime::currentSecsSinceEpoch();
     const qint64 newId = m_db->insertVideo(v);
     if (newId <= 0) {
-        QFile::remove(outFile);
-        QFile::remove(outThumb);
+        dropOutput(ytId, outFile, outThumb);
         finish(false, QStringLiteral("could not record the video in the library"));
         return;
     }
@@ -4156,11 +4242,8 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
             if (takes) {
                 // The video plays this track's audio where it is the better
                 // one and demonstrably the recording; otherwise YouTube's.
-                bool ok = true;
-                if (own && audioReplaceable(ar))
-                    ok = putLibraryAudioIn(*existing, track, ar, cfg, &error);
-                else if (existing->audioSource == QLatin1String("library"))
-                    ok = keepYoutubeAudio(*existing, track, &error);
+                // It is listed under the track that has it.
+                const bool ok = giveVideoTo(*existing, track, ar, own && audioReplaceable(ar), cfg, &error);
                 if (m_cancel)
                     return cleanup();
                 if (!ok) {
@@ -4168,18 +4251,6 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
                     undecided = true;
                     reasons << QStringLiteral("“%1”: %2").arg(c.title, error);
                     continue;
-                }
-                // It is listed under the track that has it.
-                if (auto v = m_db->video(existing->id)) {
-                    v->title = track.title;
-                    v->artist = track.artist;
-                    v->albumArtist = track.albumArtist;
-                    v->album = track.album;
-                    v->genre = track.genre;
-                    v->year = track.year;
-                    v->trackNo = track.trackNo;
-                    v->tags = track.tags;
-                    m_db->updateVideoTags(*v);
                 }
                 // The track that had it has no video, and is looked up again.
                 const QVector<TrackInfo> out = m_db->unlinkOthers(existing->id, track);
@@ -4847,15 +4918,13 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
     v.addedAt = QDateTime::currentSecsSinceEpoch();
 
     if (m_cancel) {
-        QFile::remove(outFile);
-        QFile::remove(outThumb);
+        dropOutput(v.ytId, outFile, outThumb);
         cleanup();
         return Got::Stopped;
     }
     const qint64 videoId = m_db->insertVideo(v);
     if (videoId <= 0) {
-        QFile::remove(outFile);
-        QFile::remove(outThumb);
+        dropOutput(v.ytId, outFile, outThumb);
         error = QStringLiteral("could not record the video in the library");
         return Got::Failed;
     }
