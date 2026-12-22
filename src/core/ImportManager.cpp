@@ -74,12 +74,14 @@ QString mismatchReason(const AudioAlign::Result &r)
     return QStringLiteral("only part of the track is in this video: fingerprints match %1 s of %2 s").arg(qRound(m)).arg(qRound(r.trackSec));
 }
 
-// A video leaves the library with what is kept beside it.
+// A video leaves the library with what is kept beside it. (The subtitles
+// after the video: any that are put there meanwhile are seen, see
+// subtitleVideos.)
 void removeVideoFiles(const VideoInfo &v)
 {
+    QFile::remove(v.path);
     for (const QString &sub : Subtitles::sidecars(v.path))
         QFile::remove(sub);
-    QFile::remove(v.path);
     if (!v.thumb.isEmpty())
         QFile::remove(v.thumb);
 }
@@ -831,6 +833,11 @@ bool ImportManager::keepYoutubeAudio(const VideoInfo &video, const TrackInfo &tr
 void ImportManager::clearAway(const VideoInfo &v)
 {
     removeVideoFiles(v);
+    removeEmptyFolderOf(v);
+}
+
+void ImportManager::removeEmptyFolderOf(const VideoInfo &v)
+{
     // An artist folder left empty goes too; never the MV folder itself.
     const QString root = QDir(settings().mvDir).absolutePath();
     const QString dir = QFileInfo(v.path).absolutePath();
@@ -1909,24 +1916,24 @@ void ImportManager::fetchSubtitles()
 
 void ImportManager::subtitleVideos(const ImportSettings &cfg)
 {
-    // (By their ids: this takes a while, and each is read again when its
-    // turn comes.)
-    QVector<qint64> videos;
+    // (By their uploads: this takes a while, and each is read again when its
+    // turn comes. A number in the database can be another video's by then.)
+    QStringList videos;
     for (const VideoInfo &v : m_db->allVideos()) {
         const bool lacks = std::any_of(cfg.subtitleLangs.begin(), cfg.subtitleLangs.end(),
                                        [&v](const QString &l) { return !Subtitles::hasSidecar(v.path, l); });
         if (lacks && QFile::exists(v.path))
-            videos << v.id;
+            videos << v.ytId;
     }
     m_upgradeTotal = int(videos.size());
     YtDlp yt(qEnvironmentVariable("MVPLAYER_YTDLP", toolPath(QStringLiteral("yt-dlp"))), cfg.ytdlpArgs, cfg.cookiesFile, &m_cancel, cfg.accountOnBotCheck);
     yt.setCacheDir(cacheDir(cfg.mvDir));
     const QString workDir = QDir(dataDir(cfg.mvDir)).filePath(QStringLiteral("tmp/subtitles"));
     int withSubs = 0, failed = 0;
-    for (const qint64 id : std::as_const(videos)) {
+    for (const QString &ytId : std::as_const(videos)) {
         if (m_cancel || m_blocked)
             break;
-        const std::optional<VideoInfo> now = m_db->video(id);
+        const std::optional<VideoInfo> now = m_db->videoByYtId(ytId);
         if (!now || !QFile::exists(now->path)) {
             --m_upgradeTotal; // deleted since
             emit activityChanged();
@@ -1943,13 +1950,17 @@ void ImportManager::subtitleVideos(const ImportSettings &cfg)
 
         QString error;
         int got = fetchSubtitlesFor(yt, v.ytId, v.path, cfg.subtitleLangs, workDir, &error);
-        // Deleted while they were fetched: nothing is left beside a file that
-        // is gone.
+        // Deleted while they were fetched: none are left beside a file that
+        // is gone. (Only those: the video is for whoever deletes it, and may
+        // be on its way to where a verdict can be taken back from.)
         const bool gone = m_db->lacksVideo(v.ytId);
-        if (gone) {
-            clearAway(v);
-            got = qMin(got, 0);
+        if (gone && !QFile::exists(v.path)) {
+            for (const QString &sub : Subtitles::sidecars(v.path))
+                QFile::remove(sub);
+            removeEmptyFolderOf(v);
         }
+        if (gone)
+            got = qMin(got, 0);
         if (m_cancel)
             break;
         if (got < 0)
@@ -1983,16 +1994,16 @@ void ImportManager::upgradeVideos(const ImportSettings &cfg)
     // One video at a time: this is a courtesy pass, not worth YouTube's ire.
     // On a large library it takes hours, in which videos are deleted, judged
     // and taken back: each is read when its turn comes.
-    QVector<qint64> videos;
+    QStringList videos;
     for (const VideoInfo &v : m_db->allVideos())
-        videos << v.id;
+        videos << v.ytId;
     m_upgradeTotal = int(videos.size());
     int rebuilt = 0, failed = 0;
     bool expired = false;
-    for (const qint64 id : std::as_const(videos)) {
+    for (const QString &ytId : std::as_const(videos)) {
         if (m_cancel || m_blocked || expired)
             break;
-        const std::optional<VideoInfo> now = m_db->video(id);
+        const std::optional<VideoInfo> now = m_db->videoByYtId(ytId);
         if (!now) {
             --m_upgradeTotal;
             emit activityChanged();
@@ -2020,10 +2031,13 @@ void ImportManager::upgradeVideos(const ImportSettings &cfg)
         st.finished = true;
         st.outcome = outcome;
         st.detail = detail;
+        // (Skipped for what it has, which starts with its height, or for a reason.)
+        const bool best = outcome == QLatin1String("skipped") && !detail.isEmpty() && detail.at(0).isDigit();
         st.stage = outcome == QLatin1String("done") ? QStringLiteral("Upgraded")
-            : outcome == QLatin1String("failed") ? QStringLiteral("Failed") : QStringLiteral("Already the best available");
+            : outcome == QLatin1String("failed") ? QStringLiteral("Failed")
+            : best ? QStringLiteral("Already the best available") : QStringLiteral("Skipped");
         // "Already the best" with nothing to say about it is not worth a line each.
-        if (outcome != QLatin1String("skipped") || detail.isEmpty() || !detail.at(0).isDigit())
+        if (!best)
             qInfo().noquote() << QStringLiteral("[quality] %1 — %2: %3 (%4)").arg(st.artist, st.title, st.stage, detail);
         emit jobChanged(st);
         ++m_upgradeDone;
@@ -2091,8 +2105,8 @@ QString ImportManager::upgradeVideo(const VideoInfo &was, const ImportSettings &
     const auto release = qScopeGuard([&] { releaseVideo(was.ytId); });
     // As it is now that nobody else works on it: a verdict taken back while
     // YouTube was asked has put it back under review.
-    const std::optional<VideoInfo> now = m_db->video(was.id);
-    if (!now)
+    const std::optional<VideoInfo> now = m_db->videoByYtId(was.ytId);
+    if (!now || now->id != was.id)
         return skip(kDeleted);
     if (now->review)
         return skip(kInReview);
@@ -3163,11 +3177,7 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
         }
         priorFate = QStringLiteral("removed");
         m_db->removeVideo(prior->id);
-        removeVideoFiles(*prior);
-        const QString root = QDir(cfg.mvDir).absolutePath();
-        const QString dir = QFileInfo(prior->path).absolutePath();
-        if (dir != root && dir.startsWith(root + QLatin1Char('/')))
-            QDir().rmdir(dir);
+        clearAway(*prior);
         qInfo().noquote() << QStringLiteral("[import] “%1” [%2]: deleted “%3”, its video until now (%4)")
                                  .arg(track.title, track.album, prior->ytTitle, why);
         emit videoRemoved(prior->id);

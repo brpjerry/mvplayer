@@ -1103,13 +1103,13 @@ void Database::updateVideoTags(const VideoInfo &v)
     run(q);
 }
 
-void Database::updateVideoStreams(const VideoInfo &v)
+void Database::updateVideoStreams(const VideoInfo &v, bool verdictToo)
 {
     QSqlQuery q(conn());
     q.prepare(QStringLiteral(
         "UPDATE videos SET duration = ?, width = ?, height = ?, fps = ?, vcodec = ?, audio_source = ?,"
-        " audio_detail = ?, yt_abr = ?, review_start = ?, review_end = ?, yt_stream = ?, spans = ?"
-        " WHERE id = ?"));
+        " audio_detail = ?, yt_abr = ?, review_start = ?, review_end = ?, yt_stream = ?, spans = ?%1"
+        " WHERE id = ?").arg(verdictToo ? QStringLiteral(", review = ?, vouched = ?") : QString()));
     q.addBindValue(v.duration);
     q.addBindValue(v.width);
     q.addBindValue(v.height);
@@ -1122,19 +1122,11 @@ void Database::updateVideoStreams(const VideoInfo &v)
     q.addBindValue(v.reviewEnd);
     q.addBindValue(v.ytStream);
     q.addBindValue(v.spans.isEmpty() ? QVariant() : QVariant(audioSpansText(v.spans)));
-    q.addBindValue(v.id);
-    run(q);
-}
-
-void Database::updateVideoMedia(const VideoInfo &v)
-{
-    const Transaction atOnce(this);
-    updateVideoStreams(v);
-    QSqlQuery q(conn());
-    q.prepare(QStringLiteral("UPDATE videos SET review = ?, vouched = ? WHERE id = ?"));
-    q.addBindValue(v.review);
-    // (A video that waits for a verdict has none yet.)
-    q.addBindValue(v.vouched && !v.review);
+    if (verdictToo) {
+        q.addBindValue(v.review);
+        // (A video that waits for a verdict has none yet.)
+        q.addBindValue(v.vouched && !v.review);
+    }
     q.addBindValue(v.id);
     run(q);
 }

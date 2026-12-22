@@ -168,8 +168,8 @@ public:
     void updateVideoTags(const VideoInfo &v);
     // After a video's file was rebuilt: what is in it. updateVideoMedia
     // writes the verdict on it (review, vouched) as well.
-    void updateVideoStreams(const VideoInfo &v);
-    void updateVideoMedia(const VideoInfo &v);
+    void updateVideoStreams(const VideoInfo &v, bool verdictToo = false);
+    void updateVideoMedia(const VideoInfo &v) { updateVideoStreams(v, true); }
     // What is known of the upload's channel: its id, subscribers, verified mark.
     void updateVideoChannel(const VideoInfo &v);
     // The videos the library has from a channel, by the channel's id.

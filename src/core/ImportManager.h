@@ -289,6 +289,7 @@ private:
     void removeUntracked(const VideoInfo &v);
     // Deletes a video's files, and its folder if that is left empty.
     void clearAway(const VideoInfo &v);
+    void removeEmptyFolderOf(const VideoInfo &v);
     // Why no untracked video may be deleted now; empty when it may. A folder
     // that went away since it was last read has them read again.
     QString whyNotDelete();
@@ -353,7 +354,8 @@ private:
                            const ImportSettings &cfg, QString *error, bool review = false);
     void upgradeVideos(const ImportSettings &cfg);
     void subtitleVideos(const ImportSettings &cfg);
-    // "done" when the video was rebuilt, "skipped" when it is as good as it gets.
+    // "done" when the video was rebuilt, "skipped" when it is as good as it
+    // gets or is not to be touched (any more).
     QString upgradeVideo(const VideoInfo &video, const ImportSettings &cfg, QString *detail);
     void requeueRetryable();
     void noteSuccess();                      // any thread

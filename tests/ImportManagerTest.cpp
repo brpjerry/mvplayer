@@ -585,10 +585,17 @@ private slots:
 
         QCOMPARE(lib.db->video(plain)->ytAbr, 250.);
         QVERIFY(lib.db->video(back)->review && !lib.db->video(back)->vouched);
+        QVERIFY(!site.asked(QStringLiteral("back.audio")));
+        QCOMPARE(lib.importer->qualityTotal(), 4); // not the one deleted before its turn
+        QCOMPARE(lib.importer->qualityChecked(), 4);
         QVERIFY(!lib.db->video(gone) && !QFile::exists(goneFolder));
         QVERIFY(!lib.db->video(later) && !QFile::exists(laterFolder) && !site.asked(QStringLiteral("later.offer")));
 
-        // The same with a video whose subtitles are being fetched.
+        // The same with a video whose subtitles are being fetched, in a folder
+        // that stays: the artist has another one.
+        QFile other(unsubbedFolder + QStringLiteral("/other.mkv"));
+        QVERIFY(other.open(QIODevice::WriteOnly));
+        other.close();
         QVERIFY(site.hold(QStringLiteral("unsubbed.subs")));
         lib.importer->fetchSubtitles();
         QTRY_VERIFY_WITH_TIMEOUT(site.asked(QStringLiteral("unsubbed.subs")), 30000);
@@ -596,7 +603,8 @@ private slots:
         QVERIFY(site.release(QStringLiteral("unsubbed.subs")));
         QVERIFY(idle.wait(30000));
         QVERIFY(QFile::exists(lib.mv + QStringLiteral("/plain/plain [plain].en.srt")));
-        QVERIFY(!lib.db->video(unsubbed) && !QFile::exists(unsubbedFolder));
+        QVERIFY(!lib.db->video(unsubbed));
+        QCOMPARE(QDir(unsubbedFolder).entryList(QDir::Files), QStringList{QStringLiteral("other.mkv")});
     }
 };
 
