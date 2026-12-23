@@ -484,8 +484,10 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
     <li><div class="row"><span class="q order">A video in the library, which another track has</span></div>
       <ul>
         <li id="D4.2"><div class="row"><a class="id" href="#D4.2">D4.2</a><span class="when">It is not the song (R0)</span><span class="out no">different</span></div></li>
+        <li id="D4.8"><div class="row"><a class="id" href="#D4.8">D4.8</a><span class="when">You gave the video to the track that has it, with Replace (J3) or by accepting it in review (G1), and this track is not clearly the better fit</span><span class="out no">not this track's: it stays with the one you chose</span>
+          <span class="why">Two masters of one recording can stand within a point of each other (R9): that is not worth taking your choice back for. Clearly the better fit is a track for which all of this holds: its fit (R9) is at least <span class="num">10 points</span> above that of the track that has the video; at least <span class="num">72%</span> of it is the same waveform (R1), and it is the same version (R3); and its length is as near to the upload's as that of the track that has it, give or take <span class="num">2 s</span>. Such a track takes the video as D4.6 has it, and it is no longer one you gave. For any other this upload is settled: its lookup goes on to the next one, and where none is left it has no video and is searched for again after 14 days (A6). A video the judge accepted, or one that came in because you allowed its channel (G7), is not one you gave.</span></div></li>
         <li id="D4.6"><div class="row"><a class="id" href="#D4.6">D4.6</a><span class="when">This track is the closer fit to the upload than the track that has it (<a href="#R9">R9</a>)</span><span class="out ok">takes the video: listening ends. The track that had it goes back to the queue</span>
-          <span class="why">Both are laid against the upload's own audio, and the one whose waveform is closer to it has the video: by however little, whichever was there first, and however it came to have it. Not where the video is ruled out for this track by its length: under half the track, over twice it or 4 minutes longer (C3, C4), or a cut, under <span class="num">90%</span> of it (R1). The video then plays this track's audio where F3 says so. The track that had it has no video and is looked up again, to see whether another video is its.</span></div></li>
+          <span class="why">Both are laid against the upload's own audio, and the one whose waveform is closer to it has the video: by however little, and whichever was there first (one you gave to its track: D4.8). Not where the video is ruled out for this track by its length: under half the track, over twice it or 4 minutes longer (C3, C4), or a cut, under <span class="num">90%</span> of it (R1). The video then plays this track's audio where F3 says so. The track that had it has no video and is looked up again, to see whether another video is its.</span></div></li>
         <li id="D4.7"><div class="row"><a class="id" href="#D4.7">D4.7</a><span class="when">Otherwise</span><span class="out no">not this track's: the video has its track</span>
           <span class="why">Nothing is shared in the library. The same recording on another release, in another master, has no video unless another upload is found for it. Two tracks are never the same fit, since files that sound the same are one track (A1); were they to measure equal, the track that has the video keeps it.</span></div></li>
       </ul>
@@ -523,7 +525,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
         <li><b>The music library</b> is every music file under the base directory. <b>The video folders</b> are the folders ticked in it, and an album you asked for ("Find videos for album") counts as one: only their tracks are looked up (A12). The video folders always lie inside the music library.</li>
         <li><b>A track</b> is one recording: every file in the video folders with that sound counts as the same track (A1). The same song in another master, on another release, is another track.</li>
         <li><b>In the library one track has one video, and one video has one track.</b> Nothing is shared there.</li>
-        <li><b>Whose video it is,</b> when a second track could have it too: the one that is the closer fit to the upload's own audio (R9, D4.6). The other has no video, and goes back to the queue to see whether another video is its.</li>
+        <li><b>Whose video it is,</b> when a second track could have it too: the one that is the closer fit to the upload's own audio (R9, D4.6); where you gave it to one of them, only one that is clearly closer has it instead (D4.8). The other has no video, and goes back to the queue to see whether another video is its.</li>
         <li><b>In the review queue a card is one video.</b> It has one or more <b>candidate tracks</b>: the tracks whose video it could be. A track can be a candidate of several videos. Only here are tracks and videos many to many.</li>
         <li><b>Your verdict makes it one to one:</b> accepting gives the video to one of its candidates (G1).</li>
         <li>A video that no track in the music library has is an orphan.</li>
@@ -588,7 +590,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
       <p style="margin-top:.4rem">Where that settles nothing, the candidate that is the closest fit (R9) comes first. The title no longer moves a video from one track to another: you choose (G1).</p></div>
 
     <div class="def" id="R9"><h3><span class="id">R9</span>The closer fit</h3>
-      <p>Decides which of two tracks a video in the library goes to (D4.6, H7). There is no threshold in it: only which track is closer.</p>
+      <p>Decides which of two tracks a video in the library goes to (D4.6, H7). There is no threshold in it, only which track is closer, except for a video you gave to its track (D4.8).</p>
       <ul>
         <li>The track is laid against the upload's own audio where the waveform puts it, and the two waveforms are correlated over the whole of both. 100% would be the same samples from end to end.</li>
         <li>Whatever one has and the other has not counts against it: another master, another singer, a longer or a shorter cut of the song.</li>
@@ -663,7 +665,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
     <li><div class="row"><span class="q">Your verdict</span></div>
       <ul>
         <li id="G1"><div class="row"><a class="id" href="#G1">G1</a><span class="when">Accept</span><span class="out ok">the video of the candidate track that is showing (G3)</span>
-          <span class="why">It joins the library as that track's video, with that track's audio; the other candidates' audio is taken out of the file. Your verdict vouches for that upload as this track's video, so that a re-import does not ask again whose channel it is on; it vouches for nothing else of the channel (R5). That track is no longer a candidate of other videos, and a video left with no candidate is deleted. The other candidates of this video stay candidates of their other videos; one with none left has no video (A6). Until the next verdict, Undo takes it back (G10).</span></div></li>
+          <span class="why">It joins the library as that track's video, with that track's audio; the other candidates' audio is taken out of the file. Your verdict vouches for that upload as this track's video, so that a re-import does not ask again whose channel it is on; it vouches for nothing else of the channel (R5). That track is no longer a candidate of other videos, and a video left with no candidate is deleted. The other candidates of this video stay candidates of their other videos; one with none left has no video (A6). The video stays with that track unless another is clearly the better fit (D4.8). Until the next verdict, Undo takes it back (G10).</span></div></li>
         <li id="G2"><div class="row"><a class="id" href="#G2">G2</a><span class="when">Reject</span><span class="q">For each of its candidate tracks: is it a candidate of another video?</span></div>
           <ul>
             <li><div class="row"><span class="when">Yes</span><span class="out review">it waits on those</span></div></li>
@@ -787,7 +789,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
     </li>
     <li id="J3"><div class="row"><a class="id" href="#J3">J3</a><span class="q">The upload you choose</span></div>
       <ul><li><div class="row"><span class="when last"></span><span class="out ok">built like any import (F), and it counts as accepted</span>
-        <span class="why">The old video goes, and the track is no longer a candidate of any video under review.</span></div></li></ul>
+        <span class="why">The old video goes, and the track is no longer a candidate of any video under review. The upload stays with this track unless another is clearly the better fit (D4.8): also where that is the track it was taken from, which is looked up again.</span></div></li></ul>
     </li>
   </ul>
   </div>
@@ -819,6 +821,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
     <tr><td class="n">50% · 80% · 45 s</td><td>fingerprints that make it the song</td><td>R0</td><td><code>audioMatches</code></td></tr>
     <tr><td class="n">72%</td><td>waveform that makes it the recording</td><td>R1</td><td><code>kOwnWaveform · audioReplaceable</code></td></tr>
     <tr><td class="n">90%</td><td>of the track's length, below which a video is a cut</td><td>R1</td><td><code>kShortCut</code></td></tr>
+    <tr><td class="n">10 points · 2 s</td><td>by how much closer another track has to fit, and how much further off its length may be, to take a video you gave to its track</td><td>D4.8</td><td><code>kClearlyCloser · kLengthSlack</code></td></tr>
     <tr><td class="n">15 s</td><td>other audio inside the song before it counts as interrupted</td><td>R1</td><td><code>kMaxInterruptedSec</code></td></tr>
     <tr><td class="n">15%</td><td>by which the track's quality must exceed YouTube's, for the video to play the track's audio</td><td>R6</td><td><code>libraryIsBetter</code></td></tr>
     <tr><td class="n">5,000</td><td>subscribers under which a channel's uploads are ignored, unless it is verified, one of several the upload is listed under, or a channel you allowed; yours to set, or to switch off</td><td>D7</td><td><code>ImportSettings minSubscribers</code></td></tr>
