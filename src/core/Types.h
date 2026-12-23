@@ -83,11 +83,12 @@ inline bool betterSource(const TrackInfo &a, const TrackInfo &b)
     return a.id < b.id;
 }
 
-// A stretch of a video over which its library audio stream is the track's
-// own audio: seconds of the video, and where the track is then (track time =
-// video time - lag). Between the spans, and outside them, the stream is the
-// video's own audio. Kept with the video so that a track that plays from
-// its file can go on as its video from the same moment of the song.
+// A stretch of a video that has the track: seconds of the video, and where
+// the track is then (track time = video time - lag). Where the file has a
+// library audio stream, that is the track's own audio there, and the video's
+// own between the spans and outside them. Kept with the video so that a
+// track that plays from its file can go on as its video from the same moment
+// of the song.
 struct AudioSpan {
     double start = 0;
     double end = 0;
@@ -139,9 +140,12 @@ struct VideoInfo {
     // Which of the file's audio streams is YouTube's, from 0: the ones before
     // it are the library's.
     int ytStream = 0;
-    // Where the library stream is the track's own audio, and where the track
-    // is in it (AudioSpan). Empty: YouTube's audio, or not kept (videos from
-    // before it was; reviewStart then says where the track's audio begins).
+    // Where the track is in the video (AudioSpan), whichever audio it plays:
+    // the player's controls mark the library's audio by what the file says of
+    // that stream, not by these. Empty: not known (another recording, or a
+    // video chosen although it is not the song), or not kept (videos from
+    // before it was; reviewStart then says where the track's audio begins in
+    // one that plays it).
     QVector<AudioSpan> spans;
 
     QString ytTitle;
@@ -199,9 +203,9 @@ inline QVector<AudioSpan> audioSpansFromText(const QString &text)
 
 // Where second `trackSec` of the track is in the video: by the span that
 // holds it; in a part of the song the video leaves out, or past where the
-// video has the song, at the edge of the nearest span. Without spans
-// (YouTube's audio, or a video from before they were kept) the track is
-// taken to start at `fallbackStart` seconds of the video.
+// video has the song, at the edge of the nearest span. Without spans (a
+// video from before they were kept, or of something else) the track is taken
+// to start at `fallbackStart` seconds of the video.
 inline double videoTimeOfTrack(const QVector<AudioSpan> &spans, double fallbackStart, double trackSec)
 {
     if (spans.isEmpty())

@@ -1326,6 +1326,25 @@ void Database::addCandidate(qint64 videoId, const TrackInfo &track, int stream, 
     run(q);
 }
 
+void Database::setYoutubeSpans(qint64 videoId, const QVector<AudioSpan> &spans)
+{
+    QSqlQuery q(conn());
+    q.prepare(QStringLiteral("UPDATE videos SET spans = ? WHERE id = ? AND audio_source IS NOT 'library'"));
+    q.addBindValue(spans.isEmpty() ? QVariant() : QVariant(audioSpansText(spans)));
+    q.addBindValue(videoId);
+    run(q);
+}
+
+void Database::setYoutubeSpans(qint64 videoId, const TrackInfo &candidate, const QVector<AudioSpan> &spans)
+{
+    QSqlQuery q(conn());
+    q.prepare(QStringLiteral("UPDATE candidates SET spans = ? WHERE video_id = ? AND track_key = ? AND stream = 0"));
+    q.addBindValue(spans.isEmpty() ? QVariant() : QVariant(audioSpansText(spans)));
+    q.addBindValue(videoId);
+    q.addBindValue(trackKey(candidate));
+    run(q);
+}
+
 void Database::removeCandidate(qint64 videoId, const TrackInfo &track)
 {
     QSqlQuery q(conn());

@@ -650,8 +650,8 @@ MVPLAYER_YTDLP="$FAKE" timeout 60 "$BUILD/mvplayer-import" --music-dir "$WORK/li
 python3 - "$WORK/mvlib4/.mvplayer/library.db" <<'PY'
 import sqlite3, sys
 db = sqlite3.connect(sys.argv[1])
-db.execute("INSERT INTO videos (yt_id, path, title, audio_source, added_at) "
-           "VALUES ('xyz', 'C/Low [xyz].mkv', 'Low', 'youtube', 1)")
+db.execute("INSERT INTO videos (yt_id, path, title, audio_source, spans, added_at) "
+           "VALUES ('xyz', 'C/Low [xyz].mkv', 'Low', 'youtube', '1.000-9.000@1.000', 1)")
 db.execute("UPDATE tracks SET state = 'done', video_id = (SELECT id FROM videos)")
 db.commit()
 PY
@@ -682,7 +682,7 @@ echo "streams: $STREAMS"
 python3 - "$WORK/mvlib4/.mvplayer/library.db" <<'PY'
 import sqlite3, sys
 db = sqlite3.connect(sys.argv[1])
-assert db.execute("SELECT yt_abr, audio_source FROM videos").fetchall() == [(250.0, "youtube")]
+assert db.execute("SELECT yt_abr, audio_source, spans FROM videos").fetchall() == [(250.0, "youtube", "1.000-9.000@1.000")] # (the song is where it was)
 PY
 # Already built from the account's audio: nothing is asked again.
 MVPLAYER_YTDLP="$PREMIUM" timeout 120 "$BUILD/mvplayer-import" --music-dir "$WORK/lib4" --mv-dir "$WORK/mvlib4" \
