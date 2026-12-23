@@ -2006,6 +2006,40 @@ PY
     kill "$UI_PID" 2>/dev/null || true
 fi
 
+# The player itself, offscreen and muted: orphaned videos are deleted with a
+# click and taken back with another (see ci/orphan-check.py). Files and rows
+# are made up: no lookup is needed. Not on Windows, as above.
+if [[ -z "$EXE" ]]; then
+    echo "== an orphaned video deleted and taken back"
+    mkdir -p "$WORK/lib-orphans" "$WORK/mvlib-orphans/V"
+    cp "$WORK/track.flac" "$WORK/lib-orphans/here.flac"
+    MVPLAYER_YTDLP="$EMPTY" MVPLAYER_NO_ACOUSTID=1 timeout 120 "$BUILD/mvplayer-import" --music-dir "$WORK/lib-orphans" --mv-dir "$WORK/mvlib-orphans" >/dev/null 2>&1
+    for t in One Two Three Four; do
+        cp "$WORK/mv.mkv" "$WORK/mvlib-orphans/V/$t.mkv"
+        cp "$WORK/cover2.jpg" "$WORK/mvlib-orphans/V/$t.jpg"
+        printf '1\n00:00:01,000 --> 00:00:02,000\n%s\n' "$t" > "$WORK/mvlib-orphans/V/$t.en.srt"
+    done
+    python3 - "$WORK/mvlib-orphans/.mvplayer/library.db" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+for t in ("One", "Two", "Three", "Four"):
+    db.execute("INSERT INTO videos (yt_id, yt_title, title, artist, path, thumb, duration, added_at) VALUES (?, ?, ?, 'Olive', ?, ?, 60, 1)",
+               ("orphan" + t, t + " (MV)", t, "V/%s.mkv" % t, "V/%s.jpg" % t))
+db.commit()
+PY
+    MVPLAYER_YTDLP="$EMPTY" MVPLAYER_NO_ACOUSTID=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+        "$BUILD/mvplayer" --config "$WORK/orphans.conf" --music-dir "$WORK/lib-orphans" --mv-dir "$WORK/mvlib-orphans" \
+        --ipc "$WORK/orphans.sock" --mute > "$WORK/orphans.log" 2>&1 &
+    UI_PID=$!
+    if ! python3 "$(dirname "$0")/orphan-check.py" "$WORK/orphans.sock" "$WORK/mvlib-orphans"; then
+        kill "$UI_PID" 2>/dev/null || true
+        cat "$WORK/orphans.log"
+        exit 1
+    fi
+    for _ in $(seq 1 100); do kill -0 "$UI_PID" 2>/dev/null || break; sleep 0.2; done # it quits itself
+    kill "$UI_PID" 2>/dev/null || true
+fi
+
 # The desktop's own dialogs for folders and files, asked for over D-Bus of a
 # stand-in for the desktop (see ci/portal-check.py). Left out where the D-Bus
 # tools or Python's dbus and gi modules are missing.

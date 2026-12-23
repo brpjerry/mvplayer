@@ -157,8 +157,11 @@ the library. Their thumbnails carry the review buttons: ✓ keeps the video
 for good — it is no longer counted as untracked — and ✗ deletes it: the
 video, its thumbnail and subtitles, and what was remembered of its tracks,
 so that those are looked up afresh should they ever return. ✗ waits while
-the music folders are being read. Settings counts the untracked videos and
-offers to delete them all, the kept ones excepted. Headless:
+the music folders are being read. An Undo button above the cards names the
+video deleted last and puts it all back, until the next one is deleted, the
+next verdict under review is given or the app closes. Settings counts the
+untracked videos and offers to delete them all, the kept ones excepted; that
+cannot be taken back. Headless:
 `--delete-untracked`; there is nobody to ask there, so with a folder missing
 or empty nothing is deleted and the run ends with an error that names it.
 
@@ -318,13 +321,13 @@ fits outright, and then waits for you:
   ✗ turns it down for all of its candidates: the video is deleted, that
   upload is not offered to any of them again, and each waits on whatever
   else it is a candidate of or counts as having no video.
-- Either can be taken back: until the next verdict (or the app closes), an
-  Undo button in the review panel names the last one and puts things back
-  as they were — the video in the queue with its candidates, the videos
-  deleted with it, the files as they were. What a verdict deletes is only
-  set aside in `.mvplayer/undo` for that long. Channel verdicts are not
-  undone this way (unlist the channel in Settings), and the headless
-  importer's verdicts are final.
+- Either can be taken back: until the next verdict (or a video whose tracks
+  are gone is deleted, or the app closes), an Undo button in the review panel
+  names the last one and puts things back as they were — the video in the
+  queue with its candidates, the videos deleted with it, the files as they
+  were. What a verdict deletes is only set aside in `.mvplayer/undo` for that
+  long. Channel verdicts are not undone this way (unlist the channel in
+  Settings), and the headless importer's verdicts are final.
 - Rest the pointer on ✓ or ✗ for a second and a second button comes up under
   it, for the upload's channel as a whole. They are offered where the
   channel is not an artist's channel already.
@@ -506,6 +509,8 @@ Everything the importer decides is recorded in
 - `track`: what the scan made of a file new to the library — queued, skipped
   by its title, another file of a known recording, a known track at a new place.
 - `verdict`: a video under review accepted or turned down.
+- `undo`: the last verdict, or deletion of a video whose tracks are gone,
+  taken back.
 - `reimport`: tracks queued for a lookup by today's rules (see Re-importing).
 - `broken-video`: a video deleted at a re-import because its file was empty
   or missing.

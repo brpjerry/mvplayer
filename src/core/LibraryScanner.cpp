@@ -599,8 +599,7 @@ Result scan(const QStringList &libraryRoots, const QStringList &lookupRoots, Dat
                          {{QStringLiteral("fingerprintDistance"), std::round(AudioPrint::distance(print, prints.value(member->id)) * 1000) / 1000},
                           {QStringLiteral("sameAs"), member->id}});
                 } else {
-                    t.recording = db.newRecording();
-                    db.setRecording(t.id, t.recording);
+                    t.recording = db.giveNewRecording(t.id);
                     current.insert(t.id, t);
                     reload(t.recording);
                     if (todo[from + i].isNew && !placed.contains(i))

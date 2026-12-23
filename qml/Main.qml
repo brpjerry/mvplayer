@@ -224,10 +224,10 @@ ApplicationWindow {
             return
         if (player.current && player.current.videoId === id)
             player.stop()
+        if (orphan && !App.deleteOrphan(id))
+            return
         player.dropVideo(id)
-        if (orphan)
-            App.deleteOrphan(id)
-        else
+        if (!orphan)
             App.rejectVideo(id)
     }
 
@@ -732,6 +732,7 @@ ApplicationWindow {
                     id: grid
                     anchors.fill: parent
                     room: frame.gridRoom
+                    inset: App.videos.section === "orphans" ? orphansBar.height : 0
                     // Recedes as the player grows over it, and fades
                     // across to the albums with the mode (and back).
                     property real shown: App.mode === "video" ? 1 : 0
@@ -820,6 +821,17 @@ ApplicationWindow {
             candidateTitle: controlBar.candidate ? controlBar.candidate.title : ""
             onTogglePauseRequested: window.togglePause()
             onToggleFullscreenRequested: window.setFullscreen(!window.fullscreen)
+        }
+
+        // Over the grid, and over the video that plays in it.
+        OrphansBar {
+            id: orphansBar
+            x: mainArea.x
+            y: topBar.height
+            width: mainArea.width
+            opacity: grid.opacity
+            visible: grid.visible && App.videos.section === "orphans"
+            enabled: grid.enabled
         }
 
         ControlBar {
@@ -1034,6 +1046,10 @@ ApplicationWindow {
             return "ok"
         }
         case "section": showSection(arg); return "ok" // library | review | orphans
+        case "section-button": { // section-button review|orphans: where that button is in the window, for click
+            const p = topBar.sectionCenter(arg)
+            return p ? Math.round(p.x) + " " + Math.round(p.y) : "not on show"
+        }
         case "sort": App.videos.sortMode = arg; return "ok"
         case "sort-direction": App.videos.sortDescending = arg === "desc"; return "ok" // sort-direction asc|desc
         case "order": return JSON.stringify(App.videos.snapshot().slice(0, parseInt(arg) || 20).map(v => v.title)) // order [n]: the grid's first titles
@@ -1144,13 +1160,15 @@ ApplicationWindow {
             list.click(parseInt(arg), (keys.includes("ctrl") ? Qt.ControlModifier : 0) | (keys.includes("shift") ? Qt.ShiftModifier : 0))
             return "" + list.selected.length
         }
-        case "card": { // card album|video|queue <row>: where the middle of its picture (of the row) is in the window, for click
+        // card album|video|queue <row>: where the middle of its picture (of the row) is in the window, for click;
+        // card video <row> accept|reject: where that button on it is
+        case "card": {
             const at = arg.split(" ")
             const list = at[0] === "album" ? albumGrid.view : at[0] === "video" ? grid.view : nowPlaying.queueView
             const card = list.itemAtIndex(parseInt(at[1]))
             if (!card) return "not on show"
             const what = card.thumbnail || card
-            const p = what.mapToItem(null, what.width / 2, what.height / 2)
+            const p = at[0] === "video" && at.length > 2 ? card.controls.buttonCenter(at[2] === "accept") : what.mapToItem(null, what.width / 2, what.height / 2)
             return Math.round(p.x) + " " + Math.round(p.y)
         }
         case "clear-selection": window.clearSelections(); return "ok"
@@ -1226,6 +1244,15 @@ ApplicationWindow {
         case "reveal": return "" + window.revealVideo(parseInt(arg))
         case "approve": window.approveVideo(parseInt(arg)); return "ok"
         case "reject": window.rejectVideo(parseInt(arg)); return "ok"
+        // undo-button: where the Undo button on show (above the orphans, or in the review panel) is in the window, for click;
+        // undo-button text: what it says it takes back
+        case "undo-button": {
+            const bar = orphansBar.visible ? orphansBar.undoBar : reviewPanel.active ? reviewPanel.undoBar : null
+            if (!bar || !App.undoAvailable) return "not on show"
+            if (arg === "text") return bar.text
+            const p = bar.buttonCenter()
+            return Math.round(p.x) + " " + Math.round(p.y)
+        }
         case "undo": if (!App.undoAvailable) return "nothing to undo"; App.undoVerdict(); return "ok" // the last verdict taken back
         case "grab": // grab <file>: a picture of the settings panel when open, else of the window (grab-window: with popups)
             (settings.opened ? settings.contentItem : frame).grabToImage(r => r.saveToFile(arg))

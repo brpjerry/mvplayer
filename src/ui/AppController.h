@@ -55,6 +55,7 @@ class AppController : public QObject
     Q_PROPERTY(int reviewCount READ reviewCount NOTIFY facetsChanged)
     Q_PROPERTY(bool undoAvailable READ undoAvailable NOTIFY undoChanged)
     Q_PROPERTY(QString undoLabel READ undoLabel NOTIFY undoChanged)
+    Q_PROPERTY(bool undoOrphan READ undoOrphan NOTIFY undoChanged)
     // Library videos whose tracks are gone, for the user to keep or delete.
     Q_PROPERTY(int orphanCount READ orphanCount NOTIFY facetsChanged)
 
@@ -238,9 +239,11 @@ public:
     Q_INVOKABLE void approveVideo(qint64 videoId);
     Q_INVOKABLE void rejectVideo(qint64 videoId);
     // The last verdict can be taken back until the next one (or the app
-    // closes); undoLabel names what it would take back.
+    // closes); undoLabel names what it would take back, and undoOrphan says
+    // whether that is an orphan deleted.
     bool undoAvailable() const { return m_manager && m_manager->undoAvailable(); }
     QString undoLabel() const { return m_manager ? m_manager->undoLabel() : QString(); }
+    bool undoOrphan() const { return m_manager && m_manager->undoIsOrphan(); }
     Q_INVOKABLE void undoVerdict();
     // Allowing or denying the channel of a video under review. Offered
     // where the channel is not an artist's already for the candidate

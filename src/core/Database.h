@@ -5,6 +5,7 @@
 #include <QHash>
 #include <QSet>
 #include <QSqlDatabase>
+#include <QSqlRecord>
 #include <QVector>
 
 #include <optional>
@@ -138,6 +139,9 @@ public:
     QByteArray fingerprintOf(qint64 trackId);
     void setFingerprint(qint64 trackId, const QByteArray &packed, qint64 fileSize);
     qint64 newRecording();
+    // The two at once, for tracks can be restored from another thread: the
+    // track gets a recording of its own, which it has now.
+    qint64 giveNewRecording(qint64 trackId);
     void resetTracks(const QStringList &fromStates);
     // Makes failed / not-found tracks pending again once their last attempt
     // is old enough. The wait for failed tracks doubles with every attempt.
@@ -155,6 +159,18 @@ public:
     // Forgets the absent tracks of a video, for when the video is deleted:
     // if their files come back, they are looked up afresh.
     void removeAbsentTracksOf(qint64 videoId);
+    // The same, with everything that is known of them handed over, for when
+    // the deletion may be taken back.
+    struct ForgottenTracks {
+        QVector<QSqlRecord> rows;
+        QSet<qint64> shared; // of their recordings, those that other tracks have too
+        QHash<QString, QStringList> rejected; // the uploads turned down for them, by rejection key
+    };
+    // (None, and nothing forgotten, when they cannot be read.)
+    std::optional<ForgottenTracks> takeAbsentTracksOf(qint64 videoId);
+    // Puts them back as absent tracks of that video, but for one whose file
+    // has come back to the music library since: that is another track by now.
+    void restoreForgottenTracks(const ForgottenTracks &tracks, qint64 videoId);
     QHash<QString, int> trackStateCounts();
 
     // Videos
@@ -292,9 +308,10 @@ public:
     QVector<TrackState> trackStates(qint64 trackKey);
     void restoreTrackState(const TrackState &t);
     // The video's row as it was: updated where the row still exists,
-    // inserted again with its id where it was deleted. False where another
-    // video has its YouTube id by now.
-    bool restoreVideo(const VideoInfo &v);
+    // inserted again where it was deleted, with its id unless another video
+    // was given that since. The id it has now; 0 where another video has its
+    // YouTube id by now.
+    qint64 restoreVideo(const VideoInfo &v);
 
 private:
     QSqlDatabase conn();
@@ -303,6 +320,7 @@ private:
     VideoInfo resolved(VideoInfo v) const;
     bool upgradeLayout(int from, QString *error);
     void rekeyCandidates(qint64 fromKey, qint64 toKey);
+    bool hasRecording(qint64 recording);
 
     QString m_file;
     QString m_mvDir;

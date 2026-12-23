@@ -184,6 +184,8 @@ set(MV_QML_FILES
     qml/SourcePopup.qml
     qml/SourceInfo.qml
     qml/ReviewPanel.qml
+    qml/UndoBar.qml
+    qml/OrphansBar.qml
     qml/ReplaceDialog.qml
     qml/ChannelDialog.qml
     qml/TagEditor.qml
