@@ -1,0 +1,135 @@
+# The player in Windows' media controls (src/ui/SystemMediaControls.cpp), as
+# Windows itself lists it: ci/smoke.sh runs this on Windows with an album of
+# two songs and a cover. Listed only while something is loaded, with title,
+# artist, cover, state and position; its buttons, the seek bar and the media
+# keys work the player, the keys with another window in front and with the
+# player's window hidden. Windows PowerShell, whose .NET can call WinRT.
+# Usage: media-controls-check.ps1 <mvplayer.exe> <work folder>
+# (<work folder>\lib-media: the album "Probes" by Ann, "One" (90 s) and "Two" (80 s))
+param([string]$Exe, [string]$Work)
+$ErrorActionPreference = 'Stop'
+
+Add-Type -AssemblyName System.Runtime.WindowsRuntime, System.Drawing
+$managerType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
+$propsType = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionMediaProperties, Windows.Media.Control, ContentType = WindowsRuntime]
+$streamType = [Windows.Storage.Streams.IRandomAccessStreamWithContentType, Windows.Storage.Streams, ContentType = WindowsRuntime]
+$asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+    $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1' } | Select-Object -First 1
+$asStream = [System.IO.WindowsRuntimeStreamExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsStreamForRead' -and $_.GetParameters().Count -eq 1 } | Select-Object -First 1
+function Await($operation, $type) {
+    $task = $asTask.MakeGenericMethod($type).Invoke($null, @($operation))
+    if (-not $task.Wait(15000)) { throw 'Windows does not answer' }
+    $task.Result
+}
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class Desktop {
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    public static void Press(byte key) { keybd_event(key, 0, 1, UIntPtr.Zero); keybd_event(key, 0, 3, UIntPtr.Zero); }
+    public static uint InFront() { uint p = 0; GetWindowThreadProcessId(GetForegroundWindow(), out p); return p; }
+}
+'@
+
+$failed = 0
+function Check($what, $ok, $found) {
+    if ($ok) { Write-Output "  $what ($found)" } else { Write-Output "FAIL: $what ($found)"; $script:failed++ }
+}
+function Within($seconds, $condition) {
+    $end = (Get-Date).AddSeconds($seconds)
+    while (-not (& $condition) -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 200 }
+}
+
+$name = "mvplayer-media-$PID"
+$app = Start-Process $Exe -PassThru -RedirectStandardError "$Work\media.log" -ArgumentList @(
+    '--config', "`"$Work\media.conf`"", '--music-dir', "`"$Work\lib-media`"", '--mv-dir', "`"$Work\mvlib-media`"", '--ipc', $name, '--mute')
+$null = $app.Handle # (kept, for the exit code)
+$other = $null
+try {
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream '.', $name, 'InOut'
+    $pipe.Connect(60000)
+    $reader = New-Object System.IO.StreamReader $pipe
+    $writer = New-Object System.IO.StreamWriter $pipe
+    $writer.AutoFlush = $true
+    function Say($line) { $writer.Write("$line`n"); $reader.ReadLine() }
+    function State { Say 'state' | ConvertFrom-Json }
+
+    $manager = Await ($managerType::RequestAsync()) $managerType
+    function Session { $manager.GetSessions() | Where-Object { $_.SourceAppUserModelId -match 'mvplayer' } | Select-Object -First 1 }
+    function Shown { $s = Session; if ($s) { Await ($s.TryGetMediaPropertiesAsync()) $propsType } }
+    function Status { $s = Session; if ($s) { "$($s.GetPlaybackInfo().PlaybackStatus)" } }
+
+    Within 60 { $s = State; $s.libraryTracks -eq 2 -and -not $s.scanning }
+    Check 'idle, it is not listed' (-not (Session)) "listed: $(($manager.GetSessions() | ForEach-Object SourceAppUserModelId) -join ', ')"
+
+    $null = Say 'mode music'
+    Within 15 { (State).albumsShown -eq 1 }
+    $null = Say 'play-album 0'
+    Within 15 { (State).playingNow -and (Shown).Title -eq 'One' }
+    $shown = Shown
+    Check 'playing, it is listed' (Session) (Session).SourceAppUserModelId
+    Check 'title and artist' ($shown.Title -eq 'One' -and $shown.Artist -eq 'Ann' -and $shown.AlbumArtist -eq 'Ann') "$($shown.Title), $($shown.Artist), $($shown.AlbumArtist)"
+    $color = 'no cover'
+    if ($shown.Thumbnail) {
+        $picture = $asStream.Invoke($null, @((Await ($shown.Thumbnail.OpenReadAsync()) $streamType)))
+        $color = (New-Object System.Drawing.Bitmap $picture).GetPixel(50, 50)
+    }
+    Check 'the cover (orange)' ($color.R -gt 200 -and $color.B -lt 80) $color
+    $can = (Session).GetPlaybackInfo().Controls
+    Check 'its buttons' ($can.IsPauseEnabled -and $can.IsNextEnabled -and $can.IsPreviousEnabled -and $can.IsPlaybackPositionEnabled) "pause $($can.IsPauseEnabled), next $($can.IsNextEnabled), previous $($can.IsPreviousEnabled), seek $($can.IsPlaybackPositionEnabled)"
+    $line = (Session).GetTimelineProperties()
+    Check 'its length' ([math]::Abs($line.EndTime.TotalSeconds - 90) -lt 1) $line.EndTime
+
+    $null = Await ((Session).TryPauseAsync()) ([bool])
+    Within 5 { (Status) -eq 'Paused' }
+    Check 'pause' (-not (State).playingNow -and (Status) -eq 'Paused') (Status)
+    $null = Await ((Session).TryPlayAsync()) ([bool])
+    Within 5 { (Status) -eq 'Playing' }
+    Check 'play' ((State).playingNow -and (Status) -eq 'Playing') (Status)
+    $null = Await ((Session).TryChangePlaybackPositionAsync(50 * 10000000)) ([bool])
+    Within 5 { (State).position -ge 49 -and (Session).GetTimelineProperties().Position.TotalSeconds -ge 49 }
+    Check 'seek to 50 s' ((State).position -ge 49 -and (Session).GetTimelineProperties().Position.TotalSeconds -ge 49) "at $((State).position) s, shown $((Session).GetTimelineProperties().Position)"
+    $null = Await ((Session).TrySkipNextAsync()) ([bool])
+    Within 5 { (Shown).Title -eq 'Two' }
+    Check 'next' ((State).playing -eq 'Two' -and (Shown).Title -eq 'Two') "$((State).playing), shown $((Shown).Title)"
+    $null = Await ((Session).TrySkipPreviousAsync()) ([bool])
+    Within 5 { (Shown).Title -eq 'One' }
+    Check 'previous' ((State).playing -eq 'One' -and (Shown).Title -eq 'One') "$((State).playing), shown $((Shown).Title)"
+
+    $other = Start-Process notepad -PassThru
+    Within 15 { [Desktop]::InFront() -notin 0, $app.Id }
+    foreach ($hidden in $false, $true) {
+        if ($hidden) { $null = Say 'hide'; Within 5 { -not (State).windowVisible } }
+        $where = if ($hidden) { 'with the window hidden' } else { "with $((Get-Process -Id ([Desktop]::InFront())).ProcessName) in front" }
+        Within 5 { (State).playingNow }
+        [Desktop]::Press(0xB3)
+        Within 5 { -not (State).playingNow }
+        Check "the play/pause key, $where" (-not (State).playingNow) (Status)
+        [Desktop]::Press(0xB3)
+        Within 5 { (State).playingNow }
+        Check 'and once more' (State).playingNow (Status)
+        [Desktop]::Press(0xB0)
+        Within 5 { (State).playing -eq 'Two' }
+        Check 'the next key' ((State).playing -eq 'Two') (State).playing
+        [Desktop]::Press(0xB1)
+        Within 5 { (State).playing -eq 'One' }
+        Check 'the previous key' ((State).playing -eq 'One') (State).playing
+    }
+
+    $null = Say 'stop'
+    Within 10 { -not (Session) }
+    Check 'stopped, it is not listed' (-not (Session)) (Status)
+    $null = Say 'play-album 0'
+    Within 10 { Session }
+    Check 'playing again, it is' (Session) (Status)
+    $null = Say 'background off'
+    $writer.Write("close`n")
+    Check 'it quits' ($app.WaitForExit(20000) -and $app.ExitCode -eq 0) "exit code $($app.ExitCode)"
+} finally {
+    if ($other -and -not $other.HasExited) { $other.Kill() }
+    if (-not $app.HasExited) { $app.Kill() }
+    if ($failed -or $Error.Count) { Get-Content "$Work\media.log" -Tail 40 }
+}
+exit $failed
