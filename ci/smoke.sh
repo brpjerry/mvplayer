@@ -1198,8 +1198,9 @@ OUT=$(mbrun "$MB" --music-dir "$WORK/lib17" --mv-dir "$WORK/mvlib-mb6"); echo "$
 [[ "$(asked /ws/2/artist/) $(asked /ws/2/recording)" == "1 3" ]]
 [[ "$(ask mvlib-mb6 "SELECT uploads, checked_until < strftime('%s', 'now') + 2 * 86400 FROM music_videos")" == "[('', 1)]" ]]
 # Stopped while it waits to ask again, for the artist's channels or for the
-# recording: it is over at once, and does not count as MusicBrainz not
-# reached, which would keep it from being asked for a day.
+# recording: it is over at once, with nothing asked of AcoustID after it, and
+# does not count as MusicBrainz not reached, which would keep it from being
+# asked for a day.
 # Bugs caught: 0, False positives: 0
 if [[ -z "$EXE" ]]; then
     for path in /ws/2/artist/ /ws/2/recording; do
@@ -1216,7 +1217,9 @@ if [[ -z "$EXE" ]]; then
         if kill -KILL "$STOPPED" 2>/dev/null; then echo "still waiting for MusicBrainz 10 s after it was stopped"; exit 1; fi
         [[ "$(asked "$path")" == 1 && "$(ask mvlib-mb7 "SELECT state FROM tracks")" == "[('pending',)]" ]]
         [[ "$(ask mvlib-mb7 "SELECT COUNT(*) FROM music_videos")" == "[(0,)]" ]]
-        [[ "$path" != /ws/2/artist/ || "$(ask mvlib-mb7 "SELECT COUNT(*) FROM artist_channels")" == "[(0,)]" ]]
+        if [[ "$path" == /ws/2/artist/ ]]; then
+            [[ "$(ask mvlib-mb7 "SELECT COUNT(*) FROM artist_channels")" == "[(0,)]" && "$(grep -c "^POST" "$WORK/mb-requests")" == 0 ]]
+        fi
     done
 fi
 rm -f "$WORK/mb-errors.json"

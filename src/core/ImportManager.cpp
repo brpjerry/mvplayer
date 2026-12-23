@@ -2578,6 +2578,8 @@ void ImportManager::replaceSearchJob(const VideoInfo &video, const TrackInfo &tr
     Matcher::rank(track, candidates, [&](const YtCandidate &c) {
         return ArtistChannels::isArtistChannel(*m_db, Matcher::artistNames(track), c.channelId, c.channel, &m_cancel);
     });
+    if (m_cancel)
+        return;
     // Those that name the song before all others (J1): by score alone every
     // other song on the artist's own channel comes before a re-upload of
     // this one, and only the first few are listened to.
@@ -2607,6 +2609,8 @@ void ImportManager::replaceSearchJob(const VideoInfo &video, const TrackInfo &tr
         if (!h.matches)
             continue;
         const bool artistChannel = c.ownChannel || ArtistChannels::isArtistChannel(*m_db, Matcher::artistNames(track), c.channelId, c.channel, &m_cancel);
+        if (m_cancel)
+            return;
         options << QVariantMap{
             {QStringLiteral("id"), c.id}, {QStringLiteral("title"), c.title}, {QStringLiteral("channel"), c.channel},
             {QStringLiteral("duration"), c.duration}, {QStringLiteral("thumbnail"), h.info.value(QLatin1String("thumbnail")).toString()},
@@ -3549,6 +3553,8 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
             candidates.append(c);
         }
         rankAll();
+        if (m_cancel)
+            return cleanup();
         if (!judging) {
             if (std::any_of(candidates.begin(), candidates.end(), usable))
                 break;
