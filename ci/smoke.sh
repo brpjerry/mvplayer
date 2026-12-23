@@ -1137,14 +1137,17 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self.connection.recv(1)
                 return
             self.send_response(200 if error == "cut" else error)
-            if error == "cut":
-                self.send_header("Content-Length", "1000")
+            # Every answer says how long it is, as MusicBrainz's do: on a busy
+            # machine Qt can ask again by itself, at once, when one that does
+            # not say so ends with the connection.
+            self.send_header("Content-Length", "1000" if error == "cut" else "1")
             self.end_headers()
             self.wfile.write(b"{")
             return
         body = json.load(open(sys.argv[1])).get(path)
         if body is None:
             self.send_response(404)
+            self.send_header("Content-Length", "0")
             self.end_headers()
             return
         data = json.dumps(body).encode()
@@ -1227,14 +1230,15 @@ python3 -c "import json, sys; m = json.loads(sys.argv[1]); assert m['by'] == ['t
 # B17: a 504, and an answer that breaks off, are each asked again, and the
 # answer after them counts; a record MusicBrainz does not have (404) is asked
 # for once. However short the wait, there is a second between two requests.
-# Bugs caught: 0, False positives: 0
+# Bugs caught: 0, False positives: 1
 asked() { grep -c "^$1?" "$WORK/mb-requests" || true; }
 echo '{"/ws/2/artist/": [404], "/ws/2/recording": [504], "/ws/2/recording/rec-ten": ["cut"]}' > "$WORK/mb-errors.json"
 : > "$WORK/mb-requests"
 OUT=$(mbrun "$MB" --music-dir "$WORK/lib17" --mv-dir "$WORK/mvlib-mb5"); echo "$OUT"
 [[ "$(ask mvlib-mb5 "$STATES")" == "[('Ten', 'done', 'mbvideo0001')]" ]]
 [[ "$(lastlookup mvlib-mb5 musicbrainz)" == '{"by": ["title"], "recordings": ["rec-ten"], "uploads": ["mbvideo0001"]}' ]]
-[[ "$(asked /ws/2/artist/) $(asked /ws/2/recording) $(asked /ws/2/recording/rec-ten) $(asked /ws/2/recording/vid-ten)" == "1 2 2 1" ]]
+COUNTS="$(asked /ws/2/artist/) $(asked /ws/2/recording) $(asked /ws/2/recording/rec-ten) $(asked /ws/2/recording/vid-ten)"
+[[ "$COUNTS" == "1 2 2 1" ]] || { echo "asked $COUNTS times:"; cat "$WORK/mb-requests"; false; }
 python3 -c "import sys; t = [float(l.rsplit('at=', 1)[1]) for l in open(sys.argv[1]) if 'at=' in l]; assert min(b - a for a, b in zip(t, t[1:])) > 0.5, t" "$WORK/mb-requests"
 # Three errors: MusicBrainz is not reached (B13), and is not asked a fourth
 # time. An error that is the request's own fault (400) is not asked again.
