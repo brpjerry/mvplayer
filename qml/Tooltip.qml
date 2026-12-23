@@ -12,7 +12,8 @@ Item {
 
     anchors.horizontalCenter: parent.horizontalCenter
     y: below ? parent.height + 8 : -height - 8
-    width: label.implicitWidth + 16
+    // (No wider than the window: a search can be of any length.)
+    width: Math.min(label.implicitWidth + 16, bubble.parent === root ? 1e9 : bubble.parent.width - 16)
     height: label.implicitHeight + 10
     z: 1000
     opacity: 0
@@ -64,7 +65,10 @@ Item {
         Text {
             id: label
             anchors.centerIn: parent
+            width: root.width - 16
             text: root.text
+            textFormat: Text.PlainText
+            elide: Text.ElideRight
             color: Theme.text
             font.pixelSize: 12
         }

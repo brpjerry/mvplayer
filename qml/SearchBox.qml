@@ -7,9 +7,12 @@ Item {
     property alias text: input.text
     property string placeholder: "Search titles, artists, albums, tags"
     readonly property bool active: input.activeFocus
-    // The room the bar can spare: the box gives way down to 140 px
-    // before the heading beside it would.
+    // The room there is for it. It takes no less than minWidth: with no
+    // room at all (a narrow window with a panel up) it folds to its icon
+    // until it is focused.
     property real maxWidth: 1e9
+    readonly property real minWidth: active ? 140 : 36
+    readonly property bool folded: width < 80
 
     function focusInput() {
         input.forceActiveFocus()
@@ -19,10 +22,9 @@ Item {
         input.text = ""
     }
 
-    // No room at all (a narrow window with a panel up): the box folds to
-    // its icon until it is focused, then takes the heading's room.
-    implicitWidth: active ? Math.max(140, Math.min(320, maxWidth + 150))
-                 : Math.max(36, Math.min(input.text.trim().length > 0 ? 320 : 240, maxWidth))
+    // Where a change of its width ends
+    readonly property real wanted: Math.max(minWidth, Math.min(active || input.text.trim().length > 0 ? 320 : 240, maxWidth))
+    implicitWidth: wanted
     implicitHeight: 36
 
     Behavior on implicitWidth {
@@ -49,12 +51,16 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         path: Icons.search
         size: 17
-        color: root.active ? Theme.accent : Theme.textFaint
+        // (Folded over a search, it says that there is one.)
+        color: root.active || (root.folded && input.text.trim().length > 0) ? Theme.accent : Theme.textFaint
         Behavior on color { ColorAnimation { duration: Theme.normal } }
     }
 
     TextInput {
         id: input
+        // A press in here leaves it the keyboard (see FocusRelease in
+        // main.cpp): the box would fold, and its ✕ go, from under the pointer.
+        readonly property Item focusArea: root
         anchors.left: glass.right
         anchors.leftMargin: 8
         anchors.right: clearButton.left
@@ -65,6 +71,7 @@ Item {
         selectedTextColor: Theme.accentInk
         font.pixelSize: 13
         clip: true
+        opacity: root.folded ? 0 : 1
         selectByMouse: true
         Keys.onEscapePressed: {
             if (text.length > 0)
@@ -92,12 +99,18 @@ Item {
         size: 28
         iconSize: 15
         icon: Icons.close
-        opacity: input.text.trim().length > 0 ? 1 : 0
+        opacity: input.text.trim().length > 0 && !root.folded ? 1 : 0
         visible: opacity > 0
         onClicked: {
             input.text = ""
             input.forceActiveFocus()
         }
         Behavior on opacity { NumberAnimation { duration: Theme.fast } }
+    }
+
+    Tooltip {
+        text: input.text.trim().length > 0 ? "Search: " + input.text.trim() : "Search"
+        shown: root.folded && hover.hovered && !root.active
+        below: true
     }
 }

@@ -7,6 +7,7 @@ Item {
     id: root
 
     property bool open: false
+    property bool compact: false // no room for the text: it is in the tooltip then
     signal clicked()
 
     // A change that could not be saved comes first: the panel says more.
@@ -15,8 +16,12 @@ Item {
     readonly property bool warns: App.importPaused || unsaved
     readonly property string label: unsaved ? "Library not saved" : App.statusText
 
+    // As wide as it is with its text on show, compact or not
+    readonly property real fullWidth: busy && label.length > 0 ? text.implicitWidth + 50 : 36
+
     implicitHeight: 36
-    implicitWidth: busy && label.length > 0 ? text.implicitWidth + 50 : 36
+    readonly property real wanted: compact ? 36 : fullWidth // where a change of its width ends
+    implicitWidth: wanted
     clip: true
 
     Behavior on implicitWidth {
@@ -67,7 +72,7 @@ Item {
         color: root.warns ? Theme.warn : Theme.textDim
         font.pixelSize: 12
         font.features: { "tnum": 1 }
-        opacity: root.busy ? 1 : 0
+        opacity: root.busy && !root.compact ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.normal } }
     }
 
@@ -80,7 +85,7 @@ Item {
     }
 
     Tooltip {
-        text: "Import activity"
+        text: root.compact && root.busy && root.label.length > 0 ? root.label : "Import activity"
         shown: mouse.containsMouse && !root.open
         below: true
     }

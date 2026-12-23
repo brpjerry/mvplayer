@@ -2124,6 +2124,64 @@ PY
     kill "$UI_PID" 2>/dev/null || true
 fi
 
+# The player itself, offscreen and muted: everything in the top bar has its
+# place in every window, and the way to the review queue stays while the last
+# verdict can be taken back (see ci/top-bar-check.py, which says what the
+# library must hold). The judge has answered already and its API is out of
+# reach; the lookups wait on a stand-in that goes on once the file "bar-hold"
+# is gone. Not on Windows, as above.
+if [[ -z "$EXE" ]]; then
+    echo "== the top bar in every window"
+    mkdir -p "$WORK/lib-bar" "$WORK/mvlib-bar/V"
+    n=0
+    for s in "247 29" "277 37" "311 47" "349 23"; do
+        n=$((n+1))
+        ffmpeg -v error -y -f lavfi -i "$(song $s)" -metadata title="Bar $n" -metadata artist=Bo -metadata album=Bars -metadata track="$n" "$WORK/lib-bar/$n.flac"
+    done
+    MVPLAYER_YTDLP="$EMPTY" MVPLAYER_NO_ACOUSTID=1 timeout 120 "$BUILD/mvplayer-import" --music-dir "$WORK/lib-bar" --mv-dir "$WORK/mvlib-bar" >/dev/null 2>&1
+    forget mvlib-bar # the lookups below are to ask again, and wait
+    for t in One Two Three Four; do cp "$WORK/mv.mkv" "$WORK/mvlib-bar/V/$t.mkv"; done
+    python3 - "$WORK/mvlib-bar/.mvplayer/library.db" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+tracks = db.execute("SELECT id, CASE WHEN recording > 0 THEN recording ELSE -id END FROM tracks ORDER BY path").fetchall()
+db.execute("UPDATE tracks SET state = 'pending'")
+for n, title in enumerate(("One", "Two", "Three", "Four")):
+    review = n < 2
+    video = db.execute("INSERT INTO videos (yt_id, yt_title, title, artist, path, duration, review, added_at) VALUES (?, ?, ?, 'Bo', ?, 60, ?, 1)",
+                       ("bar" + title, title + " (MV)", title, "V/%s.mkv" % title, review)).lastrowid
+    if review:
+        db.execute("INSERT INTO candidates (video_id, track_key) VALUES (?, ?)", (video, tracks[n][1]))
+        db.execute("UPDATE tracks SET state = 'review' WHERE id = ?", (tracks[n][0],))
+        db.execute("INSERT INTO judge_advice (video_id, track_key, mode, model, keep, probability, kind, note) VALUES (?, ?, 'advice', 'test', ?, ?, 'official music video', 'Made up.')",
+                   (video, tracks[n][1], n == 0, 0.95 if n == 0 else 0.4))
+db.commit()
+PY
+    printf '[import]\njudgeMode=advice\nconcurrency=1\n' > "$WORK/bar.conf"
+    cat > "$WORK/fake-hold" <<FAKE
+#!/bin/sh
+while [ -e "$WORK/bar-hold" ]; do sleep 0.1; done
+exec "$EMPTY" "\$@"
+FAKE
+    chmod +x "$WORK/fake-hold"
+    touch "$WORK/bar-hold"
+    MVPLAYER_YTDLP="$WORK/fake-hold" MVPLAYER_CLAUDE_API="http://127.0.0.1:1" MVPLAYER_NO_ACOUSTID=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+        "$BUILD/mvplayer" --config "$WORK/bar.conf" --music-dir "$WORK/lib-bar" --mv-dir "$WORK/mvlib-bar" \
+        --ipc "$WORK/bar.sock" --mute > "$WORK/bar.log" 2>&1 &
+    UI_PID=$!
+    if ! python3 "$(dirname "$0")/top-bar-check.py" "$WORK/bar.sock"; then
+        kill "$UI_PID" 2>/dev/null || true
+        rm -f "$WORK/bar-hold"
+        cat "$WORK/bar.log"
+        exit 1
+    fi
+    rm -f "$WORK/bar-hold"
+    quits "$UI_PID" "$WORK/bar.log"
+    # Bugs caught: 0, False positives: 0
+    # No tool's width hangs on what gave way for that width: Qt would say so.
+    fails grep "Binding loop" "$WORK/bar.log"
+fi
+
 # The player itself, offscreen and muted: orphaned videos are deleted with a
 # click and taken back with another (see ci/orphan-check.py). Files and rows
 # are made up: no lookup is needed. Not on Windows, as above.
