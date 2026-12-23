@@ -139,6 +139,9 @@ public:
     QByteArray fingerprintOf(qint64 trackId);
     void setFingerprint(qint64 trackId, const QByteArray &packed, qint64 fileSize);
     qint64 newRecording();
+    // The two at once, for tracks can be restored from another thread: the
+    // track gets a recording of its own, which it has now.
+    qint64 giveNewRecording(qint64 trackId);
     void resetTracks(const QStringList &fromStates);
     // Makes failed / not-found tracks pending again once their last attempt
     // is old enough. The wait for failed tracks doubles with every attempt.
@@ -161,8 +164,10 @@ public:
     struct ForgottenTracks {
         QVector<QSqlRecord> rows;
         QSet<qint64> shared; // of their recordings, those that other tracks have too
+        QHash<QString, QStringList> rejected; // the uploads turned down for them, by rejection key
     };
-    ForgottenTracks takeAbsentTracksOf(qint64 videoId);
+    // (None, and nothing forgotten, when they cannot be read.)
+    std::optional<ForgottenTracks> takeAbsentTracksOf(qint64 videoId);
     // Puts them back as absent tracks of that video, but for one whose file
     // has come back to the music library since: that is another track by now.
     void restoreForgottenTracks(const ForgottenTracks &tracks, qint64 videoId);

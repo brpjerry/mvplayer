@@ -20,6 +20,8 @@ Rectangle {
     onLastChanged: if (last.length > 0) named = last
     Component.onCompleted: named = last
 
+    readonly property alias text: label.text
+
     // Where the button is in the window, for a click on it (tests).
     function buttonCenter() { return button.mapToItem(null, button.width / 2, button.height / 2) }
 
@@ -41,6 +43,7 @@ Rectangle {
             anchors.verticalCenter: parent.verticalCenter
             width: parent.width - button.width - parent.spacing
             text: root.named
+            textFormat: Text.PlainText // (a title can look like markup)
             color: Theme.textDim
             font.pixelSize: 12
             wrapMode: root.lines > 1 ? Text.Wrap : Text.NoWrap

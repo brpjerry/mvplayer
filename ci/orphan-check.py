@@ -50,10 +50,9 @@ def main():
         names = [f.split(".")[0] for f in os.listdir(videos)] if os.path.isdir(videos) else []
         return ["%s %d" % (n, names.count(n)) for n in sorted(set(names))]
 
-    # What there is to take back, as the button says, or "".
+    # What there is to take back, as the button on show says, or "".
     def named():
-        s = player.state()
-        return s["undoLabel"] if s["undo"] else ""
+        return player("undo-button text") if player.state()["undo"] else ""
 
     # Waits until `got()` is `wanted`.
     def check(name, got, wanted, timeout=5):

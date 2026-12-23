@@ -333,17 +333,17 @@ Rectangle {
     }
 
     // ---- The last verdict, which can be taken back ------------------------
-    function buttonCenter() { return undoBar.buttonCenter() }
+    readonly property UndoBar undoBar: undoButton
     Item {
         id: undo
         anchors.top: head.bottom
         width: root.panelWidth
-        height: App.undoAvailable ? undoBar.implicitHeight + 8 : 0
+        height: App.undoAvailable ? undoButton.implicitHeight + 8 : 0
         visible: height > 0
         clip: true
         Behavior on height { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
         UndoBar {
-            id: undoBar
+            id: undoButton
             x: 12
             y: 4
             width: parent.width - 24

@@ -349,7 +349,7 @@ class ImportManagerTest : public QObject
         qint64 giveWholeVideo(const QString &path, const QString &ytId)
         {
             const TrackInfo t = db->tracksByPath().value(path);
-            const QString base = mv + QStringLiteral("/The %1/%1 [%2]").arg(t.title, ytId);
+            const QString base = mv + QStringLiteral("/Thé %1/%1 ☆ [%2]").arg(t.title, ytId);
             VideoInfo v;
             v.ytId = ytId;
             v.ytTitle = QStringLiteral("Upload ") + ytId;
@@ -1261,7 +1261,7 @@ private slots:
             QCOMPARE(lib.rows(QStringLiteral("videos")), videos.mid(1));
             QCOMPARE(lib.rows(QStringLiteral("tracks")).size(), 1);
             QCOMPARE(lib.files().size(), 4);
-            QVERIFY(!QFile::exists(lib.mv + QStringLiteral("/The one")));
+            QVERIFY(!QFile::exists(lib.mv + QStringLiteral("/Thé one")));
             QCOMPARE(lib.asideFiles(), 4);
             QVERIFY(lib.importer->undoLabel().contains(QStringLiteral("“one”")));
 
@@ -1343,7 +1343,7 @@ private slots:
         QCOMPARE(lib.asideFiles(), aside);
         QCOMPARE(lib.importer->undoAvailable(), taken > 0);
         QCOMPARE(QFile::exists(lib.asideFolder()), taken > 0);
-        QVERIFY(!QFile::exists(lib.mv + QStringLiteral("/The one")));
+        QVERIFY(!QFile::exists(lib.mv + QStringLiteral("/Thé one")));
         if (taken <= 0)
             return;
 
@@ -1412,6 +1412,7 @@ private slots:
         QVERIFY(lib.settle());
         TrackInfo stranger = lib.db->tracksByPath().value(two);
         lib.db->setRecording(stranger.id, lib.db->newRecording());
+        lib.db->rejectVideoFor(lib.db->tracksByPath().value(two), QStringLiteral("other"));
         const qint64 video = lib.giveWholeVideo(two, QStringLiteral("two"));
         stranger = lib.db->tracksByPath().value(two);
         QVERIFY(video == orphan && stranger.id == was.id && stranger.recording == 1);
@@ -1426,7 +1427,7 @@ private slots:
         QCOMPARE(lib.importer->untrackedIds(), QSet<qint64>{back->id});
         const TrackInfo gone = lib.db->tracksByPath().value(one);
         QVERIFY(gone.absent && gone.id != stranger.id && gone.recording != stranger.recording && gone.videoId == back->id);
-        QVERIFY(lib.db->videoRejectedFor(gone, QStringLiteral("no")));
+        QVERIFY(lib.db->videoRejectedFor(gone, QStringLiteral("no")) && !lib.db->videoRejectedFor(gone, QStringLiteral("other")));
         QVERIFY(writeSong(one));
         QVERIFY(lib.settle());
         QVERIFY(lib.videoOf(one) && lib.videoOf(one)->id == back->id && lib.videoOf(two)->id == video);
@@ -1501,8 +1502,15 @@ private slots:
     // Bugs caught: 0, False positives: 0
     // An orphan is deleted at once, also while a verdict given before it is
     // still being carried out: it is the last step, and the one taken back.
+    void orphanDeletedDuringAVerdict_data()
+    {
+        QTest::addColumn<bool>("early");
+        QTest::newRow("Undo once the verdict is through") << false;
+        QTest::newRow("Undo before that") << true;
+    }
     void orphanDeletedDuringAVerdict()
     {
+        QFETCH(bool, early);
         Library lib;
         const QString one = lib.music + QStringLiteral("/A/one.wav"), two = lib.music + QStringLiteral("/A/two.wav");
         QVERIFY(writeSong(one) && writeSong(two));
@@ -1515,14 +1523,70 @@ private slots:
 
         lib.importer->approveVideo(judged); // (its file is written anew, which takes a moment)
         QVERIFY(lib.importer->deleteUntracked(orphan));
-        QVERIFY(!lib.db->video(orphan));
-        QTRY_VERIFY_WITH_TIMEOUT(!lib.importer->settling(), 30000);
-        QVERIFY(!lib.db->video(judged)->review);
+        QVERIFY(!lib.db->video(orphan) && lib.db->video(judged)->review);
+        if (!early) {
+            QTRY_VERIFY_WITH_TIMEOUT(!lib.importer->settling(), 30000);
+            QVERIFY(!lib.db->video(judged)->review);
+            QCOMPARE(lib.asideFiles(), 4);
+        }
         QVERIFY(lib.importer->undoLabel().contains(QStringLiteral("“one”")));
-        QCOMPARE(lib.asideFiles(), 4);
         QVERIFY(lib.undo());
+        QVERIFY(!lib.importer->undoAvailable()); // (nor the verdict, which was given before)
         QVERIFY(lib.db->video(orphan) && lib.hasFile(orphan) && !lib.db->video(judged)->review);
         QVERIFY(!QFile::exists(lib.asideFolder()));
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // A video turned down, whose upload another track has got since: that one
+    // keeps it, and the track it was turned down for is left as it is by now.
+    // But it may be offered the upload again.
+    void rejectionTakenBackAfterAnotherTrackGotTheUpload()
+    {
+        Library lib;
+        const QString one = lib.music + QStringLiteral("/A/one.wav"), two = lib.music + QStringLiteral("/A/two.wav");
+        QVERIFY(writeSong(one) && writeSong(two));
+        lib.importer->setSettings(lib.settings());
+        lib.importer->setKeepsUndo(true);
+        QVERIFY(lib.settle());
+        const qint64 judged = lib.giveWholeVideo(one, QStringLiteral("up"));
+        QVERIFY(judged > 0 && lib.putUnderReview(judged, one, 0));
+        lib.importer->rejectVideo(judged);
+        QTRY_VERIFY(!lib.importer->settling());
+        QVERIFY(!lib.db->video(judged) && lib.db->videoRejectedFor(lib.db->tracksByPath().value(one), QStringLiteral("up")));
+
+        QVERIFY(lib.giveWholeVideo(two, QStringLiteral("up")) > 0);
+        const QStringList videos = lib.rows(QStringLiteral("videos")), tracks = lib.rows(QStringLiteral("tracks"));
+        const QMap<QString, QByteArray> files = lib.files();
+        QVERIFY(lib.undo());
+        QCOMPARE(lib.rows(QStringLiteral("videos")), videos);
+        QCOMPARE(lib.rows(QStringLiteral("tracks")), tracks);
+        QCOMPARE(lib.files(), files);
+        QVERIFY(!lib.db->videoRejectedFor(lib.db->tracksByPath().value(one), QStringLiteral("up")));
+        QVERIFY(!lib.importer->undoAvailable() && !QFile::exists(lib.asideFolder()));
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // Deleting all orphans at once is a step as well: a verdict given before
+    // it can no longer be taken back. (Where there are none, it is no step.)
+    void deletingAllOrphansEndsAVerdict()
+    {
+        Library lib;
+        const QString one = lib.music + QStringLiteral("/A/one.wav"), two = lib.music + QStringLiteral("/A/two.wav");
+        QVERIFY(writeSong(one) && writeSong(two));
+        lib.importer->setSettings(lib.settings());
+        lib.importer->setKeepsUndo(true);
+        QVERIFY(lib.settle());
+        const qint64 orphan = lib.giveWholeVideo(one, QStringLiteral("one")), judged = lib.giveWholeVideo(two, QStringLiteral("two"));
+        QVERIFY(orphan > 0 && judged > 0 && lib.putUnderReview(judged, two, 0));
+        lib.importer->rejectVideo(judged);
+        QTRY_VERIFY(!lib.importer->settling());
+        QCOMPARE(lib.importer->deleteUntracked(), 0);
+        QVERIFY(lib.importer->undoAvailable());
+
+        QVERIFY(QFile::remove(one));
+        QVERIFY(lib.settle());
+        QCOMPARE(lib.importer->deleteUntracked(), 1);
+        QVERIFY(!lib.importer->undoAvailable() && !QFile::exists(lib.asideFolder()) && lib.files().isEmpty());
     }
 
     // Bugs caught: 0, False positives: 0
@@ -1582,20 +1646,33 @@ private slots:
         QFile inTheWay(lib.asideFolder());
         QVERIFY(inTheWay.open(QIODevice::WriteOnly));
         inTheWay.close();
-        QVERIFY(!lib.importer->deleteUntracked(orphan) && !lib.importer->undoAvailable());
-        QCOMPARE(lib.rows(QStringLiteral("videos")), videos);
-        QCOMPARE(lib.rows(QStringLiteral("tracks")), tracks);
-        QCOMPARE(lib.files(), files);
+        const auto refused = [&] {
+            return !lib.importer->deleteUntracked(orphan) && !lib.importer->undoAvailable() && lib.rows(QStringLiteral("videos")) == videos
+                && lib.rows(QStringLiteral("tracks")) == tracks && lib.files() == files;
+        };
+        QVERIFY(refused());
         QVERIFY(inTheWay.remove());
+        // (Folders where its second file would go, whichever step it is.)
+        for (int step = 1; step < 9; ++step)
+            QVERIFY(QDir().mkpath(lib.asideFolder() + QStringLiteral("/%1-1").arg(step)));
+        QVERIFY(refused());
+        QCOMPARE(lib.asideFiles(), 0);
+        QVERIFY(QDir(lib.asideFolder()).removeRecursively());
 
-        QVERIFY(lib.importer->deleteUntracked(orphan));
-        inTheWay.setFileName(lib.mv + QStringLiteral("/The one"));
+        // The first of them, and the last: none is put back without the rest.
+        const QString folder = QFileInfo(lib.db->video(orphan)->path).absolutePath(), thumb = lib.db->video(orphan)->thumb;
+        QVERIFY(lib.importer->deleteUntracked(orphan) && !QFile::exists(folder));
+        inTheWay.setFileName(folder);
         QVERIFY(inTheWay.open(QIODevice::WriteOnly));
         inTheWay.close();
         QVERIFY(lib.undo());
         QVERIFY(!lib.db->video(orphan) && lib.importer->undoAvailable());
         QCOMPARE(lib.asideFiles(), 4);
-        QVERIFY(inTheWay.remove());
+        QVERIFY(inTheWay.remove() && QDir().mkpath(thumb));
+        QVERIFY(lib.undo());
+        QVERIFY(!lib.db->video(orphan) && lib.importer->undoAvailable() && lib.files().isEmpty());
+        QCOMPARE(lib.asideFiles(), 4);
+        QVERIFY(QDir().rmdir(thumb));
         QVERIFY(lib.undo());
         QCOMPARE(lib.rows(QStringLiteral("videos")), videos);
         QCOMPARE(lib.rows(QStringLiteral("tracks")), tracks);

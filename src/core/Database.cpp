@@ -18,6 +18,13 @@
 
 namespace {
 
+// Whose an upload turned down is: the recording's, or the track's where that
+// is not known.
+QString rejectionKey(qint64 recording, qint64 trackId)
+{
+    return recording > 0 ? QStringLiteral("r%1").arg(recording) : QStringLiteral("t%1").arg(trackId);
+}
+
 QAtomicInt g_connCounter;
 
 // Owns the calling thread's connection and unregisters it when the thread exits.
@@ -759,15 +766,29 @@ void Database::removeAbsentTracksOf(qint64 videoId)
     run(q);
 }
 
-Database::ForgottenTracks Database::takeAbsentTracksOf(qint64 videoId)
+std::optional<Database::ForgottenTracks> Database::takeAbsentTracksOf(qint64 videoId)
 {
     ForgottenTracks out;
     QSqlQuery q(conn());
     q.prepare(QStringLiteral("SELECT * FROM tracks WHERE video_id = ? AND absent = 1 ORDER BY id"));
     q.addBindValue(videoId);
-    if (run(q)) {
-        while (q.next())
-            out.rows << q.record();
+    if (!run(q))
+        return std::nullopt;
+    while (q.next())
+        out.rows << q.record();
+    if (q.lastError().isValid())
+        return std::nullopt;
+    for (const QSqlRecord &r : std::as_const(out.rows)) {
+        const QString key = rejectionKey(r.value(QStringLiteral("recording")).toLongLong(), r.value(QStringLiteral("id")).toLongLong());
+        QSqlQuery rejected(conn());
+        rejected.prepare(QStringLiteral("SELECT yt_id FROM rejected_videos WHERE key = ?"));
+        rejected.addBindValue(key);
+        QStringList ytIds;
+        if (run(rejected)) {
+            while (rejected.next())
+                ytIds << rejected.value(0).toString();
+        }
+        out.rejected.insert(key, ytIds);
     }
     removeAbsentTracksOf(videoId);
     for (const QSqlRecord &r : std::as_const(out.rows)) {
@@ -799,16 +820,10 @@ void Database::restoreForgottenTracks(const ForgottenTracks &tracks, qint64 vide
     for (qint64 recording : std::as_const(had)) {
         if (recording <= 0 || tracks.shared.contains(recording) || !hasRecording(recording))
             continue;
-        renumbered.insert(recording, next);
-        // What was turned down for it stays turned down.
-        QSqlQuery q(conn());
-        q.prepare(QStringLiteral("INSERT OR IGNORE INTO rejected_videos (key, yt_id) SELECT ?, yt_id FROM rejected_videos WHERE key = ?"));
-        q.addBindValue(QStringLiteral("r%1").arg(next));
-        q.addBindValue(QStringLiteral("r%1").arg(recording));
-        run(q);
-        ++next;
+        renumbered.insert(recording, next++);
     }
-    for (QSqlRecord r : tracks.rows) {
+    for (const QSqlRecord &was : tracks.rows) {
+        QSqlRecord r = was;
         QSqlQuery there(conn());
         there.prepare(QStringLiteral("SELECT id = ?, path = ? FROM tracks WHERE id = ? OR path = ?"));
         for (int i = 0; i < 2; ++i) {
@@ -837,7 +852,21 @@ void Database::restoreForgottenTracks(const ForgottenTracks &tracks, qint64 vide
                       .arg(cols.join(QStringLiteral(", ")), QStringLiteral(", ?").repeated(cols.size() - 1)));
         for (int i = 0; i < r.count(); ++i)
             q.addBindValue(r.value(i));
-        run(q);
+        if (!run(q))
+            continue;
+        // What was turned down for it stays turned down, under the numbers
+        // it has now.
+        const QString key = rejectionKey(was.value(QStringLiteral("recording")).toLongLong(), was.value(QStringLiteral("id")).toLongLong());
+        const QString now = rejectionKey(r.value(QStringLiteral("recording")).toLongLong(), q.lastInsertId().toLongLong());
+        if (now == key)
+            continue;
+        for (const QString &ytId : tracks.rejected.value(key)) {
+            QSqlQuery rejected(conn());
+            rejected.prepare(QStringLiteral("INSERT OR IGNORE INTO rejected_videos (key, yt_id) VALUES (?, ?)"));
+            rejected.addBindValue(now);
+            rejected.addBindValue(ytId);
+            run(rejected);
+        }
     }
 }
 
@@ -1018,6 +1047,14 @@ qint64 Database::newRecording()
     QSqlQuery q(conn());
     q.prepare(QStringLiteral("SELECT COALESCE(MAX(recording), 0) + 1 FROM tracks"));
     return run(q) && q.next() ? q.value(0).toLongLong() : 1;
+}
+
+qint64 Database::giveNewRecording(qint64 trackId)
+{
+    const Transaction atOnce(this);
+    const qint64 recording = newRecording();
+    setRecording(trackId, recording);
+    return recording;
 }
 
 void Database::resetTracks(const QStringList &fromStates)
@@ -1773,7 +1810,7 @@ int Database::libraryTrackCount()
 namespace {
 QString rejectionKey(const TrackInfo &t)
 {
-    return t.recording > 0 ? QStringLiteral("r%1").arg(t.recording) : QStringLiteral("t%1").arg(t.id);
+    return rejectionKey(t.recording, t.id);
 }
 } // namespace
 

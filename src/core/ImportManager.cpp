@@ -27,8 +27,10 @@
 #include <QTemporaryDir>
 #include <QThread>
 
+#include <algorithm>
 #include <filesystem>
 #include <functional>
+#include <iterator>
 #include <utility>
 
 namespace {
@@ -82,6 +84,7 @@ std::filesystem::path filesystemPath(const QString &path)
 }
 
 // Moves a file, over the one that is there, if any; also to another disk.
+// Where that fails, both are as they were.
 bool moveFile(const QString &from, const QString &to)
 {
     std::error_code ec;
@@ -91,9 +94,23 @@ bool moveFile(const QString &from, const QString &to)
         QFile::remove(from);
         return true;
     }
-    if (!QFile::exists(from) || (QFile::exists(to) && !QFile::remove(to)))
+    if (!QFile::exists(from))
         return false;
-    return QFile::copy(from, to) && QFile::remove(from);
+    const QString part = to + QStringLiteral(".part");
+    const bool replaces = QFile::exists(to);
+    QFile::remove(part);
+    if (!QFile::copy(from, part))
+        return false;
+    std::filesystem::rename(filesystemPath(part), filesystemPath(to), ec);
+    if (ec) {
+        QFile::remove(part);
+        return false;
+    }
+    if (!QFile::remove(from) && !replaces) {
+        QFile::remove(to);
+        return false;
+    }
+    return true;
 }
 
 // A video leaves the library with what is kept beside it. (The subtitles
@@ -533,12 +550,13 @@ bool ImportManager::setAside(Undo &undo, qint64 videoId, const QString &path, bo
 
 bool ImportManager::setVideoAside(Undo &undo, const VideoInfo &v)
 {
-    if (!setAside(undo, v.id, v.path, false) && QFile::exists(v.path))
-        return false;
-    for (const QString &sub : Subtitles::sidecars(v.path)) // (after the video, as in removeVideoFiles)
-        setAside(undo, v.id, sub, false);
-    setAside(undo, v.id, v.thumb, false);
-    return true;
+    QStringList files{v.path};
+    if (setAside(undo, v.id, v.path, false) || !QFile::exists(v.path)) {
+        files << Subtitles::sidecars(v.path) << v.thumb; // (after the video, as in removeVideoFiles)
+        for (const QString &path : files.mid(1))
+            setAside(undo, v.id, path, false);
+    }
+    return std::none_of(files.cbegin(), files.cend(), [](const QString &path) { return !path.isEmpty() && QFile::exists(path); });
 }
 
 void ImportManager::endUndo()
@@ -556,11 +574,14 @@ void ImportManager::endUndo()
 void ImportManager::keepUndo(std::unique_ptr<Undo> undo)
 {
     // One step: the one before it is past taking back. (That can be the one
-    // just carried out, where an orphan was deleted while it was.)
+    // just carried out, where an orphan was deleted while it was; also when
+    // that has been taken back by now.)
     {
         QMutexLocker lock(&m_undoMutex);
-        if (!m_undo || m_undo->step < undo->step)
+        if (undo->step >= m_lastStep) {
+            m_lastStep = undo->step;
             std::swap(m_undo, undo);
+        }
     }
     dropUndo(std::move(undo));
     emit undoChanged();
@@ -658,17 +679,11 @@ std::optional<QVector<QPair<qint64, bool>>> ImportManager::putBack(const Undo &u
             qInfo().noquote() << QStringLiteral("[review] “%1” (%2) is not put back: the library has the upload again").arg(v.title, v.ytTitle);
         }
     }
+    if (!putFilesBack(undo, notBack))
+        return std::nullopt;
     for (const Undo::File &f : undo.files) {
-        if (notBack.contains(f.videoId)) {
+        if (notBack.contains(f.videoId))
             QFile::remove(f.aside);
-            continue;
-        }
-        QDir().mkpath(QFileInfo(f.path).absolutePath());
-        if (moveFile(f.aside, f.path))
-            continue;
-        qWarning().noquote() << "[review] cannot put back" << f.path << "from" << f.aside;
-        if (&f == &undo.files.first())
-            return std::nullopt; // (the video that was judged: its file comes first)
     }
     removeUndoDir();
 
@@ -691,13 +706,35 @@ std::optional<QVector<QPair<qint64, bool>>> ImportManager::putBack(const Undo &u
         m_db->restoreCandidates(id, undo.candidates.value(v.id));
         m_db->restoreForgottenTracks(undo.forgotten.value(v.id), id);
     }
-    for (Database::TrackState t : undo.tracks) {
+    // (With none of them back, the tracks have nothing to wait for again.)
+    for (Database::TrackState t : back.isEmpty() ? QVector<Database::TrackState>() : undo.tracks) {
         t.videoId = ids.value(t.videoId, t.videoId);
         m_db->restoreTrackState(t);
     }
     for (const auto &r : undo.rejected)
         m_db->unrejectVideoFor(r.first, r.second);
     return back;
+}
+
+bool ImportManager::putFilesBack(const Undo &undo, const QSet<qint64> &notBack)
+{
+    QVector<Undo::File> files;
+    std::copy_if(undo.files.cbegin(), undo.files.cend(), std::back_inserter(files), [&](const Undo::File &f) { return !notBack.contains(f.videoId); });
+    // The one that replaces the file that is there last: up to it, each can
+    // go back to where it was set aside.
+    std::stable_partition(files.begin(), files.end(), [&](const Undo::File &f) { return undo.deleted.contains(f.videoId); });
+    for (qsizetype i = 0; i < files.size(); ++i) {
+        QDir().mkpath(QFileInfo(files.at(i).path).absolutePath());
+        if (moveFile(files.at(i).aside, files.at(i).path))
+            continue;
+        qWarning().noquote() << "[review] cannot put back" << files.at(i).path << "from" << files.at(i).aside;
+        while (--i >= 0)
+            moveFile(files.at(i).path, files.at(i).aside);
+        for (const VideoInfo &v : undo.videos)
+            removeEmptyFolderOf(v);
+        return false;
+    }
+    return true;
 }
 
 void ImportManager::rescan()
@@ -1870,24 +1907,31 @@ bool ImportManager::removeUntracked(const VideoInfo &v, Undo *undo)
         const Database::Transaction atOnce(m_db);
         if (!m_db->tracksForVideo(v.id).isEmpty())
             return false;
-        const Database::ForgottenTracks tracks = m_db->takeAbsentTracksOf(v.id);
+        // Set aside while the others still see its row: whoever finds that
+        // gone deletes the files (upgradeVideo, subtitleVideos).
         if (undo) {
             undo->videos << v;
             undo->deleted.insert(v.id);
-            undo->forgotten.insert(v.id, tracks);
+            if (!setVideoAside(*undo, v)) {
+                // It could not be taken back: better to have it stay.
+                qWarning().noquote() << "[library] not deleted, for it cannot be set aside:" << v.path;
+                putFilesBack(*undo);
+                removeUndoDir();
+                return false;
+            }
         }
-        if (!m_db->removeVideoWithoutTracks(v.id)) {
-            m_db->restoreForgottenTracks(tracks, v.id);
+        const std::optional<Database::ForgottenTracks> tracks = m_db->takeAbsentTracksOf(v.id);
+        if (!tracks || !m_db->removeVideoWithoutTracks(v.id)) {
+            if (tracks)
+                m_db->restoreForgottenTracks(*tracks, v.id);
+            if (undo)
+                putFilesBack(*undo);
             return false;
         }
+        if (undo)
+            undo->forgotten.insert(v.id, *tracks);
     }
-    if (undo && !setVideoAside(*undo, v)) {
-        // It could not be taken back: better to have it stay.
-        qWarning().noquote() << "[library] not deleted, for it cannot be set aside:" << v.path;
-        putBack(*undo);
-        return false;
-    }
-    clearAway(v);
+    clearAway(v); // (what was put there since, too)
     emit videoRemoved(v.id);
     return true;
 }
@@ -2005,13 +2049,13 @@ int ImportManager::deleteUntracked(QString *whyNot)
         ++deleted;
     }
     if (deleted > 0) {
-        // They are the next orphans deleted: the one before them can no
-        // longer be taken back either (G11).
+        // They are the next orphans deleted: the step before them is past
+        // taking back (G10, G11).
         std::unique_ptr<Undo> before;
         {
             QMutexLocker lock(&m_undoMutex);
-            if (m_undo && m_undo->verdict == QLatin1String("orphan"))
-                before = std::move(m_undo);
+            m_lastStep = ++m_undoSteps;
+            before = std::move(m_undo);
         }
         if (before) {
             dropUndo(std::move(before));

@@ -224,10 +224,10 @@ ApplicationWindow {
             return
         if (player.current && player.current.videoId === id)
             player.stop()
+        if (orphan && !App.deleteOrphan(id))
+            return
         player.dropVideo(id)
-        if (orphan)
-            App.deleteOrphan(id)
-        else
+        if (!orphan)
             App.rejectVideo(id)
     }
 
@@ -1153,7 +1153,7 @@ ApplicationWindow {
             const card = list.itemAtIndex(parseInt(at[1]))
             if (!card) return "not on show"
             const what = card.thumbnail || card
-            const p = at.length > 2 ? card.controls.buttonCenter(at[2] === "accept") : what.mapToItem(null, what.width / 2, what.height / 2)
+            const p = at[0] === "video" && at.length > 2 ? card.controls.buttonCenter(at[2] === "accept") : what.mapToItem(null, what.width / 2, what.height / 2)
             return Math.round(p.x) + " " + Math.round(p.y)
         }
         case "clear-selection": window.clearSelections(); return "ok"
@@ -1229,9 +1229,12 @@ ApplicationWindow {
         case "reveal": return "" + window.revealVideo(parseInt(arg))
         case "approve": window.approveVideo(parseInt(arg)); return "ok"
         case "reject": window.rejectVideo(parseInt(arg)); return "ok"
-        case "undo-button": { // undo-button: where the Undo button on show (above the orphans, or in the review panel) is in the window, for click
-            const bar = orphansBar.visible ? orphansBar : reviewPanel.active ? reviewPanel : null
+        // undo-button: where the Undo button on show (above the orphans, or in the review panel) is in the window, for click;
+        // undo-button text: what it says it takes back
+        case "undo-button": {
+            const bar = orphansBar.visible ? orphansBar.undoBar : reviewPanel.active ? reviewPanel.undoBar : null
             if (!bar || !App.undoAvailable) return "not on show"
+            if (arg === "text") return bar.text
             const p = bar.buttonCenter()
             return Math.round(p.x) + " " + Math.round(p.y)
         }

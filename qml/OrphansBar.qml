@@ -8,7 +8,7 @@ Item {
     id: root
 
     readonly property bool canUndo: App.undoAvailable
-    function buttonCenter() { return undo.buttonCenter() }
+    readonly property UndoBar undoBar: undo
 
     implicitHeight: undo.implicitHeight + 8
 

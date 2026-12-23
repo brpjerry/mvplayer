@@ -287,13 +287,12 @@ private:
     // The verdict being carried out keeps a record while it is undoable.
     void beginUndo(int step, const QString &verdict, const QString &label);
     void endUndo();
-    void keepUndo(std::unique_ptr<Undo> undo); // it is the last step now
+    void keepUndo(std::unique_ptr<Undo> undo); // unless there was a later step
     void recordVideo(const VideoInfo &v);  // the row, its candidates, its candidates' tracks
     bool recording() const;                // on the verdict's own thread
     // Sets a file of a video aside instead of deleting it; a copy of one
     // about to be rewritten. True when it is there. setVideoAside: the video
-    // with what is kept beside it; false, and nothing is, when its file
-    // cannot be.
+    // with what is kept beside it; false when some of it is still there.
     bool setAside(Undo &undo, qint64 videoId, const QString &path, bool copy);
     bool setVideoAside(Undo &undo, const VideoInfo &v);
     void dropUndo(std::unique_ptr<Undo> undo); // its set-aside files go
@@ -301,9 +300,11 @@ private:
     void undoJob(const Undo &undo);
     // Everything recorded as it was, files and rows. For each video put
     // back: the id it has now, and whether it had been deleted. Nothing at
-    // all when the file of the video that was judged cannot be put back: it
-    // is still set aside. The caller holds the videos' claims.
+    // all when a file cannot be put back: they are all still set aside. The
+    // caller holds the videos' claims.
     std::optional<QVector<QPair<qint64, bool>>> putBack(const Undo &undo);
+    // Its files, but for those of the videos in `notBack`: all or none.
+    bool putFilesBack(const Undo &undo, const QSet<qint64> &notBack = {});
     void enqueue(qint64 trackId);
     // Deletes an untracked video with what is kept beside it, unless a track
     // has it by now. With `undo`, it is recorded there and set aside; one
@@ -443,6 +444,7 @@ private:
     int m_undoSteps = 0; // how many there were, this run (main thread)
     mutable QMutex m_undoMutex;
     std::unique_ptr<Undo> m_undo;      // the last verdict's (guarded by m_undoMutex)
+    int m_lastStep = 0; // the last that changed something, taken back or not (the same)
     QMutex m_asideMutex; // the folder of what is set aside: made and removed
     std::unique_ptr<Undo> m_recording; // the verdict being carried out, on its thread
     QThread *m_recordingThread = nullptr;
