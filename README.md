@@ -137,8 +137,8 @@ A music folder that is missing, or that has no music in it although it had
 some, is another matter: a drive that is not mounted looks just like that.
 Its tracks stay as they are, those that wait for a lookup go on waiting, and
 no untracked video is deleted for as long. Settings → Library names the
-folder and asks whether it is gone for good; only when you say so do its
-tracks leave the library. This goes for the base directory and for every
+folder at its top and asks whether it is gone for good; only when you say so
+do its tracks leave the library. This goes for the base directory and for every
 folder you ticked, not for a folder inside one that was deleted.
 
 The videos of absent tracks stay in the library and play as before. The

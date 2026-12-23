@@ -1060,6 +1060,15 @@ ApplicationWindow {
         case "settings": arg === "off" ? settings.close() : settings.open(); return "ok"
         case "settings-scroll": settings.scrollTo(parseInt(arg)); return "ok" // to this many pixels down
         case "settings-tab": return settings.showTab(arg) ? "ok" : "no such tab" // library | appearance | playback | import | channels | judge
+        // Where things are in the open settings, in window pixels: settings-places answers {tabs, notice, music, top, height} (notice: the
+        // first missing music folder's, -1 without one), settings-folder <path> the row of a folder of the tree (-1: not on show)
+        case "settings-places": return JSON.stringify(settings.places())
+        case "settings-folder": return "" + settings.folderY(arg)
+        case "window-size": { // window-size <width>x<height>: as far as the desktop lets a window choose
+            const size = arg.split("x").map(n => parseInt(n))
+            window.width = size[0]; window.height = size[1]
+            return "ok"
+        }
         // The Claude API key for judging: judge-key <key>, judge-key (removes it), judge-check
         case "judge-key": return (arg === "" ? (App.removeJudgeKey(), "") : App.setJudgeKey(arg)) || "ok"
         case "judge-check": App.checkJudgeKey(); return "ok"
