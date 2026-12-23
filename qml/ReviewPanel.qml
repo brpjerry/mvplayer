@@ -61,6 +61,8 @@ Rectangle {
         target: App
         enabled: root.active
         function onCandidatesChanged() { root.refreshCandidates() }
+        // The first of the next library's queue can have the same number.
+        function onLibraryClosing() { root.firstId = -1 }
     }
     function stepCandidate(delta) {
         const n = candidates.length

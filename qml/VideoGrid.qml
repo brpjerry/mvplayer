@@ -70,6 +70,11 @@ Item {
     }
     // The open menu's entry, as a click on it (tests).
     function pickMenu() { if (menu.opened && menu.canEdit) menu.pick() }
+    // Closes it, and what it was opened for is let go.
+    function closeMenu() {
+        menu.editIds = []
+        menu.close()
+    }
 
     // After a verdict the cards close up and the next card's button lands
     // under the pointer: a second click would be a second verdict, so the
@@ -315,6 +320,8 @@ Item {
         property var editIds: []
         readonly property bool canEdit: !(video.review || video.orphan)
         function pick() {
+            if (editIds.length === 0) // closed by closeMenu, still fading out
+                return
             const ids = editIds
             const subject = ids.length > 1 ? ids.length + " songs" : (video.title || "")
             close()

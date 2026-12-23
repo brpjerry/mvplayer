@@ -66,6 +66,11 @@ Item {
 
     // The open menu's entry, as a click on it (tests).
     function pickMenu(key) { if (menu.opened) menu.pick(key) }
+    // Closes it, and the row it was opened for is let go.
+    function closeMenu() {
+        menu.row = -1
+        menu.close()
+    }
 
     // Brings an album's card into view; returns its row, or -1.
     function reveal(key) {
@@ -270,6 +275,8 @@ Item {
             border.color: Theme.line
         }
         function pick(key) {
+            if (row < 0) // closed by closeMenu, still fading out
+                return
             if (key === "play")
                 root.activated(row)
             else if (key === "lookup")

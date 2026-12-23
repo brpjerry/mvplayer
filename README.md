@@ -546,7 +546,8 @@ Each library lives in its MV folder: videos and thumbnails under
 
 The folder is self-contained. To move the library to another disk or another
 device (Linux or Windows), copy the whole folder, `.mvplayer` included, and
-choose it as the music video library in Settings.
+choose it as the music video library in Settings. When another library is
+opened, playback stops and the queue is emptied.
 
 ### Which file is which track
 

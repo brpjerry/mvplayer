@@ -49,6 +49,11 @@ Rectangle {
     }
 
     readonly property alias menuOpen: rowMenu.visible
+    // Closes it, its entry off: it can be clicked until it has faded out.
+    function closeMenu() {
+        rowMenu.count = 0
+        rowMenu.close()
+    }
     Popup {
         id: rowMenu
         property string facetType: "all"

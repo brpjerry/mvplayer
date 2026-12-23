@@ -366,6 +366,13 @@ void AppController::readFolders()
 void AppController::openLibrary()
 {
     closeLibrary();
+    // (The end of what was under way there is no longer told.)
+    m_channelTicket = 0;
+    m_adviceLeft = 0;
+    emit adviceQueueChanged();
+    m_replaceVideoId = 0;
+    m_replaceStage.clear();
+    emit replaceChanged();
     m_sessionDone = 0;
     m_jobs->clear();
 
@@ -406,14 +413,17 @@ void AppController::openLibrary()
     m_manager->setSettings(m_cfg);
     m_manager->setKeepsUndo(true);
     connect(m_manager.get(), &ImportManager::undoChanged, this, &AppController::undoChanged, Qt::QueuedConnection);
-    connect(m_manager.get(), &ImportManager::jobChanged, this, [this](const JobStatus &s) {
+    // Whatever tells of a track or a video is received in the manager's name,
+    // not this one's: what its threads said last, still queued when another
+    // library is opened, is dropped with it. The numbers are others' there.
+    connect(m_manager.get(), &ImportManager::jobChanged, m_manager.get(), [this](const JobStatus &s) {
         m_jobs->update(s);
         if (s.finished && !s.upgrade && s.outcome != QLatin1String("postponed")) {
             ++m_sessionDone;
             refreshCounts();
         }
     });
-    connect(m_manager.get(), &ImportManager::videoAdded, this, [this](qint64 id) {
+    connect(m_manager.get(), &ImportManager::videoAdded, m_manager.get(), [this](qint64 id) {
         if (const auto v = m_db->video(id)) {
             m_model->upsert(*v);
             updateShown(*v);
@@ -421,14 +431,14 @@ void AppController::openLibrary()
             emit videoImported(m_model->toMap(m_model->rowCount() - 1));
         }
     });
-    connect(m_manager.get(), &ImportManager::videoChanged, this, [this](qint64 id) {
+    connect(m_manager.get(), &ImportManager::videoChanged, m_manager.get(), [this](qint64 id) {
         if (const auto v = m_db->video(id)) {
             m_model->upsert(*v);
             updateShown(*v);
             emit candidatesChanged();
         }
     });
-    connect(m_manager.get(), &ImportManager::videoRemoved, this, [this](qint64 id) {
+    connect(m_manager.get(), &ImportManager::videoRemoved, m_manager.get(), [this](qint64 id) {
         m_model->remove(id);
         m_shownKey.remove(id);
         emit candidatesChanged();
@@ -443,12 +453,12 @@ void AppController::openLibrary()
     connect(m_manager.get(), &ImportManager::videoAdded, this, [this] { m_albumTimer.start(); });
     connect(m_manager.get(), &ImportManager::videoRemoved, this, [this] { m_albumTimer.start(); });
     connect(m_manager.get(), &ImportManager::channelListsChanged, this, &AppController::channelListsChanged);
-    connect(m_manager.get(), &ImportManager::channelJudged, this,
+    connect(m_manager.get(), &ImportManager::channelJudged, m_manager.get(),
             [this](int ticket, qint64 videoId, bool accept, qint64, const QString &track, const QString &reason) {
         if (ticket != 0 && ticket == m_channelTicket)
             emit channelJudged(videoId, accept, track, reason);
     });
-    connect(m_manager.get(), &ImportManager::channelPreviewDone, this, [this](int ticket) {
+    connect(m_manager.get(), &ImportManager::channelPreviewDone, m_manager.get(), [this](int ticket) {
         if (ticket == m_channelTicket)
             emit channelPreviewDone();
     });
@@ -461,23 +471,23 @@ void AppController::openLibrary()
         m_settings->setValue(QStringLiteral("judge/left"), m_judgeLeft);
         emit judgeChanged();
     });
-    connect(m_manager.get(), &ImportManager::adviceChanged, this, [this](qint64 videoId) {
+    connect(m_manager.get(), &ImportManager::adviceChanged, m_manager.get(), [this](qint64 videoId) {
         // The card's badge shows the answer for the candidate on show.
         if (const std::optional<VideoInfo> v = m_db ? m_db->video(videoId) : std::nullopt)
             updateShown(*v);
         emit adviceChanged(videoId);
     });
-    connect(m_manager.get(), &ImportManager::adviceQueueChanged, this, [this](int left) {
+    connect(m_manager.get(), &ImportManager::adviceQueueChanged, m_manager.get(), [this](int left) {
         m_adviceLeft = left;
         emit adviceQueueChanged();
     });
-    connect(m_manager.get(), &ImportManager::activityChanged, this, [this] {
+    connect(m_manager.get(), &ImportManager::activityChanged, m_manager.get(), [this] {
         if (!m_manager->busy())
             m_sessionDone = 0;
         refreshCounts();
         emit replaceChanged();
     });
-    connect(m_manager.get(), &ImportManager::replaceStageChanged, this, [this](qint64 videoId, const QString &stage) {
+    connect(m_manager.get(), &ImportManager::replaceStageChanged, m_manager.get(), [this](qint64 videoId, const QString &stage) {
         m_replaceVideoId = stage.isEmpty() ? 0 : videoId;
         m_replaceStage = stage;
         emit replaceChanged();
@@ -892,6 +902,7 @@ void AppController::setMvDir(const QString &dir)
     const QString d = QDir(dir).absolutePath();
     if (dir.isEmpty() || d == m_cfg.mvDir)
         return;
+    emit libraryClosing();
     m_cfg.mvDir = d;
     m_options.mvDir.clear();
     saveSettings();

@@ -55,6 +55,11 @@ Rectangle {
     }
     // The open menu's entry, as a click on it (tests).
     function pickMenu() { if (rowMenu.opened) rowMenu.pick() }
+    // Closes it, and what it was opened for is let go.
+    function closeMenu() {
+        rowMenu.editIds = []
+        rowMenu.close()
+    }
 
     width: active ? panelWidth : 0
     Behavior on width { NumberAnimation { duration: Theme.slow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.emphasized } }
@@ -325,6 +330,8 @@ Rectangle {
             property var track: ({})
             property var editIds: []
             function pick() {
+                if (editIds.length === 0) // closed by closeMenu, still fading out
+                    return
                 const ids = editIds
                 const subject = ids.length > 1 ? ids.length + " songs" : (track.title || "")
                 close()

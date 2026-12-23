@@ -2069,6 +2069,61 @@ PY
     quits "$UI_PID" "$WORK/mode.log"
 fi
 
+# The player itself, offscreen and muted, on two video libraries of the same
+# four songs, numbered differently: the music folder scanned first gets the
+# lower numbers (see ci/library-check.py). Not on Windows, as above.
+if [[ -z "$EXE" ]]; then
+    echo "== another video library while one plays"
+    SWITCH="$WORK/switch"
+    n=0
+    for t in "Ada 1" "Ada 2" "Ben 1" "Ben 2"; do
+        n=$((n+1))
+        mkdir -p "$SWITCH/music/${t% *}"
+        ffmpeg -v error -y -f lavfi -i "$(song $((190+n*47)) $((29+n*6)))" -metadata title="$t" -metadata artist="${t% *}" -metadata album="Of ${t% *}" -metadata track="${t#* }" "$SWITCH/music/${t% *}/${t#* }.flac"
+    done
+    cat > "$SWITCH/yt-dlp" <<FAKE
+#!/bin/sh
+while [ -e "$SWITCH/hold" ]; do sleep 0.1; done
+exec "$EMPTY" "\$@"
+FAKE
+    chmod +x "$SWITCH/yt-dlp"
+    for l in first:Ada second:Ben; do
+        MVS="$SWITCH/${l%:*}"
+        for folder in "$SWITCH/music/${l#*:}" "$SWITCH/music"; do
+            MVPLAYER_YTDLP="$SWITCH/yt-dlp" MVPLAYER_NO_ACOUSTID=1 timeout 120 "$BUILD/mvplayer-import" --music-dir "$folder" --mv-dir "$MVS" >/dev/null 2>&1
+        done
+        rm -rf "$MVS/.mvplayer/cache" # (the answers of the searches: they are asked for again)
+        mkdir "$MVS/V"
+        for v in 1 2; do cp "$WORK/mv.mkv" "$MVS/V/$v.mkv"; done
+        python3 - "$MVS/.mvplayer/library.db" "${l#*:}" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+tracks = db.execute("SELECT id, title, artist, recording FROM tracks ORDER BY id").fetchall()
+assert [t[0] for t in tracks] == [1, 2, 3, 4] and {t[2] for t in tracks[:2]} == {sys.argv[2]}, tracks
+for video, title in enumerate((sys.argv[2] + " 1", sys.argv[2] + " 2"), 1):
+    track, recording = next((t[0], t[3]) for t in tracks if t[1] == title)
+    db.execute("INSERT INTO videos (id, yt_id, yt_title, yt_channel, yt_channel_id, title, artist, path, duration, review, added_at) VALUES (?, ?, ?, 'Fans', 'UCfans', ?, ?, ?, 60, ?, 1)",
+               (video, "switch%d" % video, title + " (MV)", title, sys.argv[2], "V/%d.mkv" % video, video == 2))
+    if video == 1:
+        db.execute("UPDATE tracks SET state = 'done', video_id = ? WHERE id = ?", (video, track))
+    else:
+        db.execute("INSERT INTO candidates (video_id, track_key) VALUES (?, ?)", (video, recording if recording > 0 else -track))
+        db.execute("UPDATE tracks SET state = 'review' WHERE id = ?", (track,))
+db.commit()
+PY
+    done
+    MVPLAYER_YTDLP="$SWITCH/yt-dlp" MVPLAYER_NO_ACOUSTID=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+        "$BUILD/mvplayer" --config "$SWITCH/app.conf" --music-dir "$SWITCH/music" --mv-dir "$SWITCH/first" --ipc "$SWITCH/s" --mute > "$SWITCH/log" 2>&1 &
+    UI_PID=$!
+    if ! python3 "$(dirname "$0")/library-check.py" "$SWITCH/s" "$SWITCH/music" "$SWITCH/first" "$SWITCH/second" "$SWITCH/hold"; then
+        kill "$UI_PID" 2>/dev/null || true
+        cat "$SWITCH/log"
+        exit 1
+    fi
+    for _ in $(seq 1 100); do kill -0 "$UI_PID" 2>/dev/null || break; sleep 0.2; done # it quits itself
+    kill "$UI_PID" 2>/dev/null || true
+fi
+
 # The player itself, offscreen and muted: orphaned videos are deleted with a
 # click and taken back with another (see ci/orphan-check.py). Files and rows
 # are made up: no lookup is needed. Not on Windows, as above.

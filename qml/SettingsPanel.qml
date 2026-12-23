@@ -824,6 +824,7 @@ Popup {
                         Connections {
                             target: App
                             function onAwayFoldersChanged() { if (App.deletionBlocked.length > 0) untracked.confirming = false }
+                            function onLibraryClosing() { untracked.confirming = false } // a yes to these, not to the next library's
                         }
 
                         Column {
