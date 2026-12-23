@@ -3,12 +3,15 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QNetworkReply>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSocketNotifier>
 #include <QStandardPaths>
+#include <QTimer>
 
 #include <csignal>
 #include <cstdio>
@@ -230,6 +233,25 @@ ProcResult runProcess(const QString &program, const QStringList &args, const Pro
         opts.onLine(lineBuf);
     res.exitCode = p.exitStatus() == QProcess::NormalExit ? p.exitCode() : -1;
     return res;
+}
+
+void waitFor(int ms, const std::atomic<bool> *cancel, QNetworkReply *reply)
+{
+    const auto stopped = [cancel] { return cancel && *cancel; };
+    if (stopped())
+        return;
+    QEventLoop loop;
+    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    if (reply)
+        QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    QTimer look;
+    QObject::connect(&look, &QTimer::timeout, &loop, [&] {
+        if (stopped())
+            loop.quit();
+    });
+    if (cancel)
+        look.start(100);
+    loop.exec();
 }
 
 bool replaceFile(const QString &from, const QString &to)

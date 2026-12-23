@@ -2,11 +2,11 @@
 
 #include "core/AcoustID.h"
 #include "core/Types.h"
+#include "core/Util.h"
 
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QElapsedTimer>
-#include <QEventLoop>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -15,8 +15,6 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QRegularExpression>
-#include <QThread>
-#include <QTimer>
 #include <QUrl>
 
 #include <cmath>
@@ -35,23 +33,6 @@ bool stopped(const std::atomic<bool> *cancel)
     return cancel && *cancel;
 }
 
-// Until `ms` have passed, `reply` is finished or `cancel` is set.
-void waitFor(int ms, const std::atomic<bool> *cancel, QNetworkReply *reply = nullptr)
-{
-    QEventLoop loop;
-    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
-    if (reply)
-        QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-    QTimer look;
-    QObject::connect(&look, &QTimer::timeout, &loop, [&] {
-        if (stopped(cancel))
-            loop.quit();
-    });
-    if (cancel)
-        look.start(100);
-    loop.exec();
-}
-
 struct Answer {
     QByteArray body;
     QString error;
@@ -59,19 +40,21 @@ struct Answer {
     bool again = false;   // an error that is worth asking again (B17)
 };
 
-// One request, in its turn.
+// One request, in its turn. (Over HTTP/1.1 Qt sends it again by itself, at
+// once, when the connection closes before any answer, and has no setting for
+// it. Over HTTP/2, which MusicBrainz speaks, it does not.)
 Answer ask(const QUrl &url, const std::atomic<bool> *cancel)
 {
     Answer a;
     {
         QMutexLocker lock(&g_pace);
         const qint64 since = g_last.isValid() ? g_last.elapsed() : 1100;
-        if (since < 1100 && !stopped(cancel))
-            QThread::msleep(1100 - since);
+        if (since < 1100)
+            waitFor(1100 - since, cancel);
         g_last.restart();
     }
     if (stopped(cancel)) {
-        a.error = QStringLiteral("cancelled");
+        a.error = QStringLiteral("canceled");
         return a;
     }
     QNetworkAccessManager net;
@@ -82,7 +65,7 @@ Answer ask(const QUrl &url, const std::atomic<bool> *cancel)
     waitFor(20000, cancel, reply);
     const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     if (!reply->isFinished()) {
-        a.error = stopped(cancel) ? QStringLiteral("cancelled") : QStringLiteral("timed out");
+        a.error = stopped(cancel) ? QStringLiteral("canceled") : QStringLiteral("timed out");
     } else if (reply->error() == QNetworkReply::NoError) {
         a.body = reply->readAll();
     } else if (status == 404) {
@@ -188,7 +171,7 @@ QStringList recordingsOf(const TrackInfo &track, const QByteArray &packedPrint, 
         found(QStringLiteral("id"), {id});
     // B15: by the file's sound. B16: without it where AcoustID cannot be asked.
     if (AcoustID::enabled() && !packedPrint.isEmpty())
-        found(QStringLiteral("acoustid"), AcoustID::recordingsOf(packedPrint, track.duration, acoustidError));
+        found(QStringLiteral("acoustid"), AcoustID::recordingsOf(packedPrint, track.duration, acoustidError, cancel));
     // B8: an ISRC that MusicBrainz knows.
     static const QRegularExpression isrcForm(QStringLiteral("^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$"));
     const QString isrc = firstValue(track, "ISRC").toUpper().remove(QLatin1Char('-')).remove(QLatin1Char(' '));

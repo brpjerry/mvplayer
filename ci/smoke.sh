@@ -1094,11 +1094,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.answer(self.path)
     def answer(self, path):
         # The errors due on a path come first, one a request: a status, or
-        # "cut", an answer that breaks off.
+        # "cut", an answer that breaks off, or "hold", none until the asker
+        # hangs up.
         due = json.load(open(errors)) if os.path.exists(errors) else {}
         error = due[path].pop(0) if due.get(path) else None
         if error:
             json.dump(due, open(errors, "w"))
+            if error == "hold":
+                self.connection.recv(1)
+                return
             self.send_response(200 if error == "cut" else error)
             if error == "cut":
                 self.send_header("Content-Length", "1000")
@@ -1229,6 +1233,25 @@ if [[ -z "$EXE" ]]; then
             [[ "$(ask mvlib-mb7 "SELECT COUNT(*) FROM artist_channels")" == "[(0,)]" && "$(grep -c "^POST" "$WORK/mb-requests")" == 0 ]]
         fi
     done
+    # Stopped while AcoustID holds its answer back: over at once too, not
+    # after the 20 s it is given. That is no answer: nothing is kept of it,
+    # and MusicBrainz is asked for no recording after it.
+    # Bugs caught: 0, False positives: 0
+    echo '{"/v2/lookup": ["hold"]}' > "$WORK/mb-errors.json"
+    : > "$WORK/mb-requests"
+    env -u MVPLAYER_NO_MUSICBRAINZ MVPLAYER_MUSICBRAINZ_URL="$MB" MVPLAYER_ACOUSTID_URL="${MB%/ws/2/}/v2/lookup" MVPLAYER_YTDLP="$CHAN" \
+        "$BUILD/mvplayer-import" --allow-still-images --jobs 1 --music-dir "$WORK/lib17" --mv-dir "$WORK/mvlib-mb8" > "$WORK/mb-stopped.log" 2>&1 &
+    STOPPED=$!
+    for _ in $(seq 300); do grep -q "^POST" "$WORK/mb-requests" && break; sleep 0.1; done
+    sleep 0.5
+    kill -TERM "$STOPPED"
+    for _ in $(seq 50); do kill -0 "$STOPPED" 2>/dev/null || break; sleep 0.1; done
+    if kill -KILL "$STOPPED" 2>/dev/null; then echo "still waiting for AcoustID 5 s after it was stopped"; exit 1; fi
+    STATUS=0; wait "$STOPPED" || STATUS=$?
+    [[ $STATUS -eq 130 ]]
+    [[ "$(grep -c "^POST" "$WORK/mb-requests") $(asked /ws/2/recording)" == "1 0" ]]
+    [[ "$(ask mvlib-mb8 "SELECT state FROM tracks")" == "[('pending',)]" ]]
+    [[ "$(ask mvlib-mb8 "SELECT COUNT(*) FROM music_videos")" == "[(0,)]" ]]
 fi
 rm -f "$WORK/mb-errors.json"
 # MusicBrainz gone: a re-import goes by what was kept, and the video stays.
