@@ -12,6 +12,7 @@ Item {
         currentFolder: App.pathToUrl(App.baseDir)
         onAccepted: App.baseDir = App.urlToPath(selected)
     }
+    readonly property alias baseDialog: dialog // for automation
     readonly property bool hasBase: App.baseDir.length > 0
 
     // Then the folders to look up are ticked here, until Continue

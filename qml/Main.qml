@@ -787,7 +787,7 @@ ApplicationWindow {
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.bottom: controlBar.top
-            active: App.mode === "music" && !window.fullscreen && App.musicPanel
+            active: App.mode === "music" && !window.fullscreen && App.musicPanel && !window.welcoming
             queue: player.queue
             index: player.index
             current: player.current
@@ -1238,11 +1238,11 @@ ApplicationWindow {
         case "add-music": App.addMusicDir(arg); return "ok" // ticks a folder (widening the base if it lies outside)
         case "remove-music": App.removeMusicDir(arg); return "ok" // unticks one
         case "base-dir": App.baseDir = arg; return "ok" // the base directory the folder tree shows
-        // choose base|videos|folder|file|cookies|picture: the dialog of that button in Settings or the tag editor (folder, file: to re-import);
+        // choose base|videos|folder|file|cookies|picture|welcome: the dialog of that button in Settings, the tag editor or the welcome page (folder, file: to re-import);
         // choosing <same>: "qt" while that is Qt's own dialog, else "no" (the desktop's is not the app's to see)
         case "choose":
         case "choosing": {
-            const dialog = arg === "picture" ? tagEditor.artDialog : settings.pathDialog(arg)
+            const dialog = arg === "picture" ? tagEditor.artDialog : arg === "welcome" ? welcome.baseDialog : settings.pathDialog(arg)
             if (!dialog) return "no such dialog"
             if (cmd === "choosing") return dialog.qtDialogOpen ? "qt" : "no"
             dialog.open(); return "ok"
@@ -1267,7 +1267,7 @@ ApplicationWindow {
         case "sidebar": App.sidebarFacet = arg; return "ok"
         // The first run's welcome page: welcome-continue is its Continue button. And the button of the empty grid, where it has one.
         case "welcome-continue": return window.welcoming && welcome.goOn() ? "ok" : "no such button"
-        case "empty-folders": if (!grid.emptyButton) return "no such button"; grid.foldersRequested(); return "ok"
+        case "empty-folders": if (!grid.visible || !grid.emptyButton) return "no such button"; grid.foldersRequested(); return "ok"
         case "wheel": { // wheel <pixelDy> <angleDy> <phase>: feed the grid's scroll handler
             const w = arg.split(" ")
             grid.wheel.scroll(parseFloat(w[0]), parseFloat(w[1]), parseInt(w[2]))

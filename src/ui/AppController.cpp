@@ -298,6 +298,14 @@ AppController::AppController(const AppOptions &options, QObject *parent)
         m_cfg.mvDir = QDir(options.mvDir).absolutePath();
     m_folderTree.setChecked(m_cfg.musicDirs);
     m_folderTree.setRoot(m_baseDir);
+    // Whoever reads the tree anew (Settings does as it opens) may find that
+    // a base directory is back, or gone: is there a library to show, then?
+    connect(&m_folderTree, &FolderTreeModel::countChanged, this, [this, empty = m_folderTree.rowCount() == 0]() mutable {
+        if (empty == (m_folderTree.rowCount() == 0))
+            return;
+        empty = !empty;
+        emit settingsChanged(); // (configured)
+    });
 
     m_facetTimer.setSingleShot(true);
     m_facetTimer.setInterval(150);
@@ -1874,10 +1882,8 @@ void AppController::rescan()
         m_manager->rescan();
     // A base directory that was missing and is back is shown at once, not
     // when the scan is through.
-    if (m_folderTree.rowCount() == 0) {
+    if (m_folderTree.rowCount() == 0)
         m_folderTree.refresh();
-        emit settingsChanged(); // (configured)
-    }
 }
 
 void AppController::retryUnmatched()

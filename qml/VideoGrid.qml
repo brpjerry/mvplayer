@@ -443,18 +443,17 @@ Item {
             return App.videos.section
         const c = App.trackCounts
         const waiting = c.pending > 0 // (one that is being looked up is among them)
-        if (!waiting && App.musicDirs.length === 0 && App.lookupAlbums.length === 0)
-            return "unticked"
+        const chosen = App.musicDirs.length > 0 || App.lookupAlbums.length > 0
         if (waiting && App.importPaused)
             return "paused"
-        if (App.scanning || App.remaining > 0)
+        if (App.remaining > 0 || (App.scanning && (waiting || chosen)))
             return "looking"
         if (App.reviewCount > 0)
             return "toReview"
         if (waiting || c.failed > 0) // (one that failed is tried again)
             return "later"
-        if (!(c.total > 0))
-            return "noTracks"
+        if (!(c.total > 0)) // (a re-import looks up tracks outside them too)
+            return chosen ? "noTracks" : "unticked"
         return c.not_found > 0 && !(c.done > 0) ? "notFound" : "other"
     }
     readonly property string emptyTitle: {
