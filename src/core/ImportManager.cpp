@@ -300,13 +300,13 @@ QString unconfirmedReason(const AudioAlign::Result &r, const TrackInfo &track, c
 // The whole track at the one offset at which the loudness of the two rises
 // and falls together, exact to the sample where a waveform segment sits there.
 // A weak waveform match on its own can sit a beat off.
-AudioAlign::Result placedWhole(AudioAlign::Result r, bool *exact = nullptr)
+AudioAlign::Result placedWhole(AudioAlign::Result r, bool *exact = nullptr, qint64 within = AudioAlign::kRate / 50)
 {
     AudioAlign::Segment main;
     main.lag = r.contourLag;
     bool found = false;
     for (const AudioAlign::Segment &s : std::as_const(r.segments)) {
-        if (std::llabs(s.lag - r.contourLag) <= AudioAlign::kRate / 50
+        if (std::llabs(s.lag - r.contourLag) <= within
             && (!found || s.mvEnd - s.mvStart > main.mvEnd - main.mvStart)) {
             main = s;
             found = true;
@@ -329,14 +329,14 @@ AudioAlign::Result placedWhole(AudioAlign::Result r, bool *exact = nullptr)
 // Where the song is in a video that plays YouTube's audio, as the muxer says
 // it for one that plays the track's: by its waveform where it is the track's
 // recording. In another recording either measure can be wrong, so there it is
-// told only where waveform and loudness agree. Empty: not known, or not the
-// song.
+// told only where waveform and loudness agree, to the tenth of a second (a
+// chorus or a bar away is much further). Empty: not known, or not the song.
 QVector<AudioSpan> songSpans(const AudioAlign::Result &r)
 {
     if (!audioMatches(r))
         return {};
     bool known = audioReplaceable(r);
-    const AudioAlign::Result at = known ? r : placedWhole(r, &known);
+    const AudioAlign::Result at = known ? r : placedWhole(r, &known, AudioAlign::kRate / 10);
     QVector<AudioSpan> spans;
     if (known) {
         for (const AudioAlign::Segment &s : at.segments)
@@ -4392,6 +4392,8 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
                 jc.align = AudioAlign::align(trackPcm, pcm);
                 jc.song = audioMatches(jc.align);
                 jc.existing = existing;
+                if (candidateOf)
+                    m_db->setYoutubeSpans(existing->id, track, songSpans(jc.align));
                 YtDlp::Channel channel;
                 channel.id = existing->ytChannelId;
                 channel.name = existing->ytChannel;
@@ -4562,6 +4564,7 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
                     }
                 }
                 if (mine) {
+                    m_db->setYoutubeSpans(existing->id, track, songSpans(ar));
                     checked(c, QStringLiteral("option"),
                             QStringLiteral("the track is a candidate of it already; still: %1")
                                 .arg(unconfirmedReason(ar, track, existing->ytTitle, existing->ytChannel, vouchedExisting)),
@@ -5103,7 +5106,7 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
         // Re-import: the track's video is what today's rules would bring in.
         // Its file stays; what may change is whether it waits for review,
         // and whether the track's audio is in it.
-        VideoInfo v = *prior;
+        const VideoInfo v = *prior;
         const double ytQuality = storedYoutubeQuality(v);
         AudioAlign::Result al = pick.align;
         const bool better = cfg.replaceAudio && libraryIsBetter(track, ytQuality);
@@ -5155,10 +5158,7 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
             }
             priorFate = QStringLiteral("kept");
         } else {
-            if (v.audioSource != QLatin1String("library")) {
-                v.spans = songSpans(pick.align);
-                m_db->updateVideoStreams(v);
-            }
+            m_db->setYoutubeSpans(v.id, songSpans(pick.align));
             priorFate = QStringLiteral("kept");
         }
         priorKept = true;

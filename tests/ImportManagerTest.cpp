@@ -1216,7 +1216,7 @@ private slots:
     void songIsFoundInAVideoWithYoutubesAudio_data()
     {
         QTest::addColumn<QString>("how");
-        for (const char *how : {"imported", "imported again", "accepted in review", "chosen with Replace", "chosen, and in the library"})
+        for (const char *how : {"imported", "imported again", "accepted in review", "accepted, from an older card", "accepted, as another mix", "chosen with Replace", "chosen, and in the library"})
             QTest::newRow(how) << QString::fromLatin1(how);
     }
     void songIsFoundInAVideoWithYoutubesAudio()
@@ -1228,17 +1228,24 @@ private slots:
         Library lib;
         const FakeSite site(lib.tmp.filePath(QStringLiteral("site")));
         const QString upload = QStringLiteral("intro");
-        const bool review = how == QLatin1String("accepted in review"), library = how == QLatin1String("chosen, and in the library");
+        const bool review = how.startsWith(QLatin1String("accepted")), library = how == QLatin1String("chosen, and in the library");
         // (On a fan's channel it is not taken outright.)
         QVERIFY(site.offerWithIntro(upload, 392, 6));
         QVERIFY(site.list({{upload, QStringLiteral("Ann - Beta (Official Music Video)"), review ? QStringLiteral("Fans") : QStringLiteral("Ann"), !review}}));
         const QString alpha = lib.music + QStringLiteral("/alpha.flac"), beta = lib.music + QStringLiteral("/beta.flac");
         QVERIFY(writeFlac(alpha, 262, QStringLiteral("Alpha"), QStringLiteral("Ann"), QString()));
         QVERIFY(writeFlac(beta, 392, QStringLiteral("Beta"), QStringLiteral("Ann"), QString()));
+        // (Two seconds in five are another's: too little for the recording, and waveform and loudness agree on the place.)
+        if (how == QLatin1String("accepted, as another mix")) {
+            QVERIFY(ffmpeg({QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), song(392), QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), song(560), QStringLiteral("-filter_complex"),
+                            QStringLiteral("[0]volume='if(lt(mod(t\\,5)\\,2)\\,0\\,1)':eval=frame[s];[1]volume='if(lt(mod(t\\,5)\\,2)\\,1\\,0)':eval=frame[g];[s][g]amix=inputs=2:normalize=0:duration=first"),
+                            QStringLiteral("-metadata"), QStringLiteral("title=Beta"), QStringLiteral("-metadata"), QStringLiteral("artist=Ann"), beta}));
+        }
         ImportSettings settings = lib.settings();
         settings.replaceAudio = settings.skipStillImages = false;
         lib.importer->setSettings(settings);
         QVERIFY(lib.settle());
+        lib.db->setRecording(lib.db->tracksByPath().value(beta).id, lib.db->newRecording()); // (or the scan gives it one midway through)
 
         // In the library from before it was kept where the song is.
         if (library || how == QLatin1String("imported again")) {
@@ -1254,6 +1261,11 @@ private slots:
             QSignalSpy idle(lib.importer.get(), &ImportManager::idle);
             QCOMPARE(lib.importer->reimport({lib.db->tracksByPath().value(beta).id}), 1);
             QVERIFY(idle.wait(60000));
+            if (how == QLatin1String("accepted, from an older card")) {
+                QVERIFY(lib.sql({QStringLiteral("UPDATE candidates SET spans = NULL"), QStringLiteral("UPDATE videos SET spans = NULL")}));
+                QCOMPARE(lib.importer->reimport({lib.db->tracksByPath().value(beta).id}), 1);
+                QVERIFY(idle.wait(60000));
+            }
         }
         if (review) {
             const std::optional<VideoInfo> card = lib.db->videoByYtId(upload);
@@ -1267,8 +1279,9 @@ private slots:
         QCOMPARE(v->audioSource, QStringLiteral("youtube"));
         const double at = videoTimeOfTrack(v->spans, v->reviewStart, 10);
         QVERIFY2(qAbs(at - 16) < 0.1, qPrintable(QStringLiteral("the video would open at %1 s").arg(at)));
+        QCOMPARE(v->reviewStart, 0.0);
         QCOMPARE(v->reviewEnd, 0.0);
-        QCOMPARE(probed(v->path, QStringLiteral("stream_tags=MVPLAYER_SEGMENTS"), QStringLiteral("a")), QString());
+        QCOMPARE(probed(v->path, QStringLiteral("stream=codec_name:stream_tags=MVPLAYER_SEGMENTS"), QStringLiteral("a")), QStringLiteral("opus"));
     }
 
     // Bugs caught: 0, False positives: 0
