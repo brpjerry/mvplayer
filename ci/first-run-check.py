@@ -52,7 +52,8 @@ class Player:
 
     def end(self):
         self("quit")
-        self.process.wait(20)
+        if self.process.wait(20) != 0:
+            raise SystemExit("the player ended with %d when told to quit" % self.process.returncode)
 
 
 KEYS = ("welcome", "emptyGrid", "emptyText", "musicDirs", "libraryTracks", "counts", "scanning")

@@ -4,7 +4,28 @@
 # inserted scene and an outro; the aligner must find both segments at the
 # right offsets and the muxer must produce a playable file with both audio
 # tracks.
-set -euo pipefail
+#
+# Every check in here can end the run. A command that fails ends it, and
+# `failed` names its line. Bash leaves out a command after "!" and one before
+# "&&" or "||", so none of those is a check: two things to check go on two
+# lines, and what must not succeed goes through `fails`:
+#     fails grep -q word "$WORK/log"          the word is not in the file
+#     OUT=$(fails 2 some-command --nonsense)  refused with status 2, and why
+# Without a number the status must be 1: a grep that has no file to look in
+# ends with 2, and a crash with more.
+set -Eeuo pipefail
+failed() { [[ $BASH_SUBSHELL -gt 0 ]] || echo "$0: line ${BASH_LINENO[-2]} failed: $(sed -n "${BASH_LINENO[-2]}s/^ *//p" "$0" | cut -c1-200)" >&2; }
+trap failed ERR
+fails() {
+    local wanted=1 status=0
+    if [[ "$1" =~ ^[0-9]+$ ]]; then wanted=$1; shift; fi
+    "$@" 2>&1 || status=$?
+    if [[ $status -ne $wanted ]]; then echo "ended with $status, not $wanted: $*" >&2; return 1; fi
+}
+# What a library was told once comes from its cache the next time. So before a
+# run that is to ask for nothing, or for less, `forget <library>`: a request
+# too many would not show otherwise.
+forget() { rm -rf "$WORK/$1/.mvplayer/cache"; }
 export MVPLAYER_NO_MUSICBRAINZ=1
 # What Python prints here is compared with text in this file, which is UTF-8;
 # on Windows it would print in the console's code page otherwise.
@@ -99,7 +120,8 @@ ffmpeg -v error -y -i "$WORK/track.flac" -f lavfi -i "anoisesrc=d=20:c=pink:r=48
 SUMMARY=$("$BUILD/mvplayer-import" align "$WORK/track.flac" "$WORK/reaction.opus")
 echo "$SUMMARY" | grep -o "interrupted[^,]*"
 [[ "$SUMMARY" == *"interrupted 2 times by 23."* || "$SUMMARY" == *"interrupted 2 times by 24."* ]]
-[[ "$("$BUILD/mvplayer-import" align "$WORK/track.flac" "$WORK/intro.opus")" != *"interrupted"* ]]
+SUMMARY=$("$BUILD/mvplayer-import" align "$WORK/track.flac" "$WORK/intro.opus")
+[[ "$SUMMARY" == *"segment(s)"* && "$SUMMARY" != *"interrupted"* ]]
 # A video that opens with a few bars from the middle of the song and then
 # plays it through is all song, in another order: not interrupted.
 ffmpeg -v error -y -i "$WORK/track.flac" -filter_complex \
@@ -258,7 +280,7 @@ PY
 mv "$WORK/mvlib" "$WORK/mvlib2"
 mv "$WORK/lib" "$WORK/lib2"
 # From here on yt-dlp answers at once; the count shows whether it was asked.
-echo 100 > "$WORK/calls"
+echo 100 > "$WORK/calls"; forget mvlib2
 OUT=$(MVPLAYER_YTDLP="$FAKE" MVPLAYER_PAUSE_SECS=1 timeout 60 "$BUILD/mvplayer-import" \
     --music-dir "$WORK/lib2" --mv-dir "$WORK/mvlib2" 2>&1)
 echo "$OUT" | grep -E "^\[scan\]|^done:"
@@ -277,7 +299,7 @@ PY
 # A database of another layout is refused, not converted.
 mkdir -p "$WORK/mvold/.mvplayer"
 python3 -c "import sqlite3, sys; db = sqlite3.connect(sys.argv[1]); db.execute('CREATE TABLE videos (id INTEGER PRIMARY KEY)'); db.execute('PRAGMA user_version = 3'); db.commit()" "$WORK/mvold/.mvplayer/library.db"
-! OUT=$("$BUILD/mvplayer-import" --music-dir "$WORK/lib2" --mv-dir "$WORK/mvold" 2>&1)
+OUT=$(fails "$BUILD/mvplayer-import" --music-dir "$WORK/lib2" --mv-dir "$WORK/mvold")
 [[ "$OUT" == *"written by another version"* ]]
 
 echo "== recordings"
@@ -319,6 +341,7 @@ assert rows["Song two"][2] == rows["Song two (album cut)"][2] != rows["Uta ichi"
 assert db.execute("SELECT title FROM videos").fetchall() == [("Uta ichi",)]
 print("recordings ok")
 PY
+forget mvlib2
 OUT=$(MVPLAYER_YTDLP="$FAKE" timeout 60 "$BUILD/mvplayer-import" --music-dir "$WORK/lib3" --mv-dir "$WORK/mvlib2" 2>&1)
 [[ $(cat "$WORK/calls") -eq 104 && "$OUT" == *"tracks:"*"not_found=2"* ]]
 
@@ -498,7 +521,7 @@ OUT=$(MVPLAYER_YTDLP="$SITE" timeout 120 "$BUILD/mvplayer-import" --allow-still-
 echo "$OUT" | grep -E "^\[import\]|^done:" | cut -c1-150
 [[ "$OUT" == *"done: 0 videos; tracks: not_found=1"* ]]
 grep -q "under half the track's length" "$WORK/mvlib12/.mvplayer/import-log.jsonl"
-! grep -q -v ytsearch "$WORK/site-args"
+fails grep -q -v ytsearch "$WORK/site-args"
 # Nor is one over twice the track's length, or more than four minutes
 # longer: the whole song against its opening cut, a live video of two songs.
 mkdir -p "$WORK/lib21/Lee" "$WORK/mvlib21" "$WORK/mvlib22"
@@ -507,12 +530,14 @@ touch -d "10 seconds ago" "$WORK/lib21/Lee/epic.flac"
 toolong() { rm -f "$WORK/site-args"; MVPLAYER_YTDLP="$SITE" timeout 120 "$BUILD/mvplayer-import" --allow-still-images --jobs 1 "$@" 2>&1 | grep -E "^\[import\]|^done:" | cut -c1-150; }
 echo '{"entries": [{"id": "dbl", "ie_key": "Youtube", "title": "Hal - Seven (Official Video)", "channel": "Hal", "duration": 104, "view_count": 1000, "channel_is_verified": true}]}' > "$WORK/site-search.json"
 OUT=$(toolong --music-dir "$WORK/lib10" --mv-dir "$WORK/mvlib21"); echo "$OUT"
-[[ "$OUT" == *"done: 0 videos; tracks: not_found=1"* ]] && grep -q '"rejected":"duration mismatch"' "$WORK/mvlib21/.mvplayer/import-log.jsonl"
-! grep -q -v ytsearch "$WORK/site-args"
+[[ "$OUT" == *"done: 0 videos; tracks: not_found=1"* ]]
+grep -q '"rejected":"duration mismatch"' "$WORK/mvlib21/.mvplayer/import-log.jsonl"
+fails grep -q -v ytsearch "$WORK/site-args"
 echo '{"entries": [{"id": "two", "ie_key": "Youtube", "title": "Lee - Epic (Official Video)", "channel": "Lee", "duration": 545, "view_count": 1000, "channel_is_verified": true}]}' > "$WORK/site-search.json"
 OUT=$(toolong --music-dir "$WORK/lib21" --mv-dir "$WORK/mvlib22"); echo "$OUT"
-[[ "$OUT" == *"done: 0 videos; tracks: not_found=1"* ]] && grep -q '"rejected":"duration mismatch"' "$WORK/mvlib22/.mvplayer/import-log.jsonl"
-! grep -q -v ytsearch "$WORK/site-args"
+[[ "$OUT" == *"done: 0 videos; tracks: not_found=1"* ]]
+grep -q '"rejected":"duration mismatch"' "$WORK/mvlib22/.mvplayer/import-log.jsonl"
+fails grep -q -v ytsearch "$WORK/site-args"
 echo '{"entries": [{"id": "tvs", "ie_key": "Youtube", "title": "Hal - Seven (Official Video)", "channel": "Hal", "duration": 24, "view_count": 1000, "channel_is_verified": true}]}' > "$WORK/site-search.json"
 # A video that waits for review from before that rule: its track is no
 # longer a candidate of it once the track is re-imported, and with no
@@ -604,7 +629,7 @@ if [[ -n "$EXE" ]]; then
     printf '@"%s" "%%~dp0fake-premium" %%*\r\n' "$(cygpath -w "$(command -v sh)")" > "$WORK/fake-premium.cmd"
     PREMIUM="$WORK/fake-premium.cmd"
 fi
-! "$BUILD/mvplayer-import" --music-dir "$WORK/lib3" --mv-dir "$WORK/mvlib2" --cookies "$WORK/track.flac" >/dev/null
+fails "$BUILD/mvplayer-import" --music-dir "$WORK/lib3" --mv-dir "$WORK/mvlib2" --cookies "$WORK/track.flac"
 # A track of lesser quality than YouTube's audio, so its video plays YouTube's.
 mkdir -p "$WORK/lib4/C" "$WORK/mvlib4/C"
 ffmpeg -v error -y -i "$WORK/lib2/A/one.flac" -c:a libopus -b:a 32k -metadata title="Low" "$WORK/lib4/C/low.opus"
@@ -625,7 +650,7 @@ PY
 # Cookies the browser has rotated since: yt-dlp only warns and lists what
 # anyone is offered. That must be said, not pass for "nothing better".
 touch "$WORK/expired"
-C=$(MVPLAYER_YTDLP="$PREMIUM" "$BUILD/mvplayer-import" --cookies "$WORK/cookies.txt" check-cookies || true); echo "$C"
+C=$(MVPLAYER_YTDLP="$PREMIUM" fails "$BUILD/mvplayer-import" --cookies "$WORK/cookies.txt" check-cookies); echo "$C"
 [[ "$C" == expired:* ]]
 OUT=$(MVPLAYER_YTDLP="$PREMIUM" timeout 120 "$BUILD/mvplayer-import" --music-dir "$WORK/lib4" --mv-dir "$WORK/mvlib4" \
     --cookies "$WORK/cookies.txt" --check-quality 2>&1)
@@ -640,7 +665,7 @@ OUT=$(MVPLAYER_YTDLP="$PREMIUM" timeout 120 "$BUILD/mvplayer-import" --music-dir
 echo "$OUT" | grep -E "^\[quality\]|^\[audio\]|warning"
 [[ "$OUT" == *"1 upgraded, 0 failed"* ]]
 [[ $(wc -l < "$WORK/premium-args") -eq 2 ]]
-! grep -q -e "--cookies $WORK/cookies.txt" "$WORK/premium-args"
+fails grep -q "cookies\.txt" "$WORK/premium-args"
 grep -q "secret" "$WORK/cookies.txt"
 # (By its relative name: MSYS2 does not translate a path with brackets for ffprobe.)
 STREAMS=$(cd "$WORK/mvlib4/C" && ffprobe -v error -show_entries stream=codec_type,codec_name -of csv=p=0 "Low [xyz].mkv" | tr -d '\r' | tr '\n' ' ')
@@ -751,14 +776,14 @@ echo "== music folders removed and added"
 # again without a lookup. Deleting untracked videos takes file and subtitles.
 tracks_low() { python3 -c "import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).execute(\"SELECT absent, state, video_id IS NOT NULL FROM tracks WHERE title = 'Low'\").fetchall())" "$WORK/mvlib4/.mvplayer/library.db"; }
 [[ "$(tracks_low)" == "[(0, 'done', 1)]" && -f "$WORK/mvlib4/C/Low [xyz].en.srt" ]]
-: > "$WORK/empty-args"
+: > "$WORK/empty-args"; forget mvlib4
 OUT=$(MVPLAYER_YTDLP="$EMPTY" timeout 120 "$BUILD/mvplayer-import" --music-dir "$WORK/lib6" --mv-dir "$WORK/mvlib4" --jobs 1 2>&1)
 echo "$OUT" | grep -E "^\[scan\]"
 [[ "$OUT" == *"1 gone"* && "$(tracks_low)" == "[(1, 'done', 1)]" && -f "$WORK/mvlib4/C/Low [xyz].mkv" ]]
 OUT=$(MVPLAYER_YTDLP="$EMPTY" timeout 120 "$BUILD/mvplayer-import" --music-dir "$WORK/lib6" --music-dir "$WORK/lib4" --mv-dir "$WORK/mvlib4" --jobs 1 2>&1)
 echo "$OUT" | grep -E "^\[scan\]"
 [[ "$OUT" == *"1 back"* && "$(tracks_low)" == "[(0, 'done', 1)]" ]]
-! grep -q "Low" "$WORK/empty-args"
+fails grep -q "Low" "$WORK/empty-args"
 # Bugs caught: 0, False positives: 0
 # Its drive not mounted, the folder is missing, or an empty mount point: the
 # track stays as it is, no video is deleted, and the run fails and names the
@@ -774,7 +799,7 @@ for state in done pending; do
     [[ "$(tracks_low)" == "[(0, '$state', 1)]" && -f "$WORK/mvlib4/C/Low [xyz].mkv" ]]
     mkdir -p "$WORK/lib4"
 done
-! grep -q "Low" "$WORK/empty-args"
+fails grep -q "Low" "$WORK/empty-args"
 low_state done
 rmdir "$WORK/lib4"
 mv "$WORK/lib4-away" "$WORK/lib4"
@@ -807,7 +832,7 @@ touch -d "tomorrow" "$WORK/lib-ml/Only/Cl/01.flac"
 OUT=$(MVPLAYER_YTDLP="$FAKE" timeout 60 "$BUILD/mvplayer-import" --library-dir "$WORK/lib-ml" --music-dir "$WORK/lib-ml/Look" --mv-dir "$WORK/mvlib-ml" --jobs 1 2>&1)
 [[ "$OUT" == *"4 tracks: 0 new, 1 changed"* && "$OUT" == *"done: 0 videos"* ]]
 # The video folders alone would take the rest of the library for gone: refused.
-! OUT=$("$BUILD/mvplayer-import" --music-dir "$WORK/lib-ml/Look" --mv-dir "$WORK/mvlib-ml" 2>&1)
+OUT=$(fails 2 "$BUILD/mvplayer-import" --music-dir "$WORK/lib-ml/Look" --mv-dir "$WORK/mvlib-ml")
 [[ "$OUT" == *"--library-dir"* ]]
 # An album asked for is looked up wherever its files are (A13).
 echo 100 > "$WORK/calls"
@@ -1150,8 +1175,11 @@ OUT=$(mbrun "$MB" --music-dir "$WORK/lib17" --mv-dir "$WORK/mvlib-mb"); echo "$O
 [[ "$(ask mvlib-mb "$STATES")" == "[('Ten', 'done', 'mbvideo0001')]" && "$(ask mvlib-mb "SELECT review, yt_channel FROM videos")" == "[(0, 'Label Works')]" ]]
 # Its page was read, the one upload not among the search results; the
 # song's own link was never asked about, nor the recording 45 s too long.
-[[ $(grep -v ytsearch "$WORK/site-args" | grep -c -- " -J ") -eq 1 ]] && ! grep -q topicaudio1 "$WORK/site-args"
-grep -q "^/ws/2/recording/rec-ten?" "$WORK/mb-requests" && grep -q "^/ws/2/recording/vid-ten?" "$WORK/mb-requests" && ! grep -q "rec-tenth\|rec-near" "$WORK/mb-requests"
+[[ $(grep -v ytsearch "$WORK/site-args" | grep -c -- " -J ") -eq 1 ]]
+fails grep -q topicaudio1 "$WORK/site-args"
+grep -q "^/ws/2/recording/rec-ten?" "$WORK/mb-requests"
+grep -q "^/ws/2/recording/vid-ten?" "$WORK/mb-requests"
+fails grep -q "rec-tenth\|rec-near" "$WORK/mb-requests"
 [[ "$(lastlookup mvlib-mb musicbrainz)" == '{"by": ["title"], "recordings": ["rec-ten"], "uploads": ["mbvideo0001"]}' ]]
 # AcoustID was asked too, with the app's key and the file's fingerprint (it knew nothing).
 grep -q "^POST /v2/lookup client=CgMnrZM9J6 duration=50 fingerprint=[1-9]" "$WORK/mb-requests"
@@ -1176,7 +1204,7 @@ PY
 OUT=$(mbrun "$MB" --music-dir "$WORK/lib17" --mv-dir "$WORK/mvlib-mb3"); echo "$OUT"
 [[ "$(ask mvlib-mb3 "$STATES")" == "[('Ten', 'done', 'mbvideo0001')]" ]]
 [[ "$(lastlookup mvlib-mb3 musicbrainz)" == '{"by": ["acoustid"], "recordings": ["rec-ten"], "uploads": ["mbvideo0001"]}' ]]
-! grep -q "rec-long\|rec-low" "$WORK/mb-requests"
+fails grep -q "rec-long\|rec-low" "$WORK/mb-requests"
 mv "$WORK/mb-routes.json.title" "$WORK/mb-routes.json"
 # AcoustID not reached: its title finds the recording all the same, and what
 # MusicBrainz said is kept for a day, so that AcoustID is asked again.
@@ -1223,6 +1251,7 @@ if [[ -z "$EXE" ]]; then
         kill -TERM "$STOPPED"
         for _ in $(seq 100); do kill -0 "$STOPPED" 2>/dev/null || break; sleep 0.1; done
         if kill -KILL "$STOPPED" 2>/dev/null; then echo "still waiting for MusicBrainz 10 s after it was stopped"; exit 1; fi
+        fails 130 wait "$STOPPED"
         [[ "$(asked "$path")" == 1 && "$(ask mvlib-mb7 "SELECT state FROM tracks")" == "[('pending',)]" ]]
         [[ "$(ask mvlib-mb7 "SELECT COUNT(*) FROM music_videos")" == "[(0,)]" ]]
         if [[ "$path" == /ws/2/artist/ ]]; then
@@ -1265,6 +1294,7 @@ why = next(c["reason"] for c in json.loads(sys.argv[1]) if c["id"] == "reup")
 assert "but “Reup Music” is not known as the artist's channel (" in why and "waveform" in why and why.count("but") == 1, why
 PY
 for n in 34 35 44 45 46; do cp -r "$WORK/mvlib33" "$WORK/mvlib$n"; done
+forget mvlib33
 OUT=$(chan mvlib33 --music-dir "$WORK/lib17" --allow-channel @reupmusic); echo "$OUT"
 [[ "$OUT" == *"[channel] allowed: “Reup Music”"* && "$OUT" == *"is accepted: its channel is one you allowed"* ]]
 [[ "$(ask mvlib33 "$STATES")" == "[('Ten', 'done', 'reup')]" && "$(ask mvlib33 "SELECT review, vouched FROM videos")" == "[(0, 0)]" ]]
@@ -1331,8 +1361,10 @@ grep -q '"result":"denied-channel"' "$WORK/mvlib45/.mvplayer/import-log.jsonl"
 # Where the search results say whose upload it is, it is dropped on sight:
 # searches, and nothing fetched.
 echo '{"entries": [{"id": "reup", "ie_key": "Youtube", "title": "Jay - Ten (Official Video)", "channel": "Reup Music", "channel_id": "UCreupreupreupreupreup-_", "duration": 50, "view_count": 1000}]}' > "$WORK/site-search.json"
+forget mvlib45
 OUT=$(chan mvlib45 --music-dir "$WORK/lib17" --retry); echo "$OUT"
-[[ "$OUT" == *"done: 0 videos; tracks: not_found=1"* ]] && ! grep -qv ytsearch "$WORK/site-args"
+[[ "$OUT" == *"done: 0 videos; tracks: not_found=1"* ]]
+fails grep -qv ytsearch "$WORK/site-args"
 python3 - "$WORK/mvlib45/.mvplayer/import-log.jsonl" <<'PY'
 import json, sys
 look = [json.loads(l) for l in open(sys.argv[1], encoding="utf-8") if '"event":"lookup"' in l][-1]
@@ -1391,8 +1423,10 @@ OUT=$(chan mvlib30 --music-dir "$WORK/lib27" --reimport "$WORK/lib27"); echo "$O
 [[ $(grep -v ytsearch "$WORK/site-args" | grep -c -- " -J ") -eq 1 ]]
 grep -q '"fate":"kept"' "$WORK/mvlib30/.mvplayer/import-log.jsonl"
 # Asked once: the next re-import has it from the library.
+forget mvlib30
 OUT=$(chan mvlib30 --music-dir "$WORK/lib27" --reimport "$WORK/lib27"); echo "$OUT"
-[[ "$OUT" == *"Re-imported (Eleven · kept)"* ]] && ! grep -v ytsearch "$WORK/site-args" | grep -q -- " -J "
+[[ "$OUT" == *"Re-imported (Eleven · kept)"* ]]
+[[ $(grep -v ytsearch "$WORK/site-args" | grep -c -- " -J ") -eq 0 ]]
 # Where the upload is gone from YouTube there is no page to read, and the
 # video is judged on what is known: that you accepted it, for one. Kept.
 rm "$WORK/site-page.json"
@@ -1472,12 +1506,12 @@ rm -f "$WORK/site-page.json"
 # seconds, and under the limit as it is outside these tests (1:20) it is an
 # interlude: skipped, no longer a candidate of its video, and the video,
 # left with none, goes.
-cp -r "$WORK/mvlib31" "$WORK/mvlib42"
+cp -r "$WORK/mvlib31" "$WORK/mvlib42"; forget mvlib42
 OUT=$(unset MVPLAYER_MIN_TRACK_SECS; chan mvlib42 --music-dir "$WORK/lib27" --reimport "$WORK/lib27"); echo "$OUT"
 [[ "$(ask mvlib42 "SELECT title, state, message FROM tracks")" == "[('Eleven', 'skipped', '50-second track')]" ]]
 [[ "$(ask mvlib42 "SELECT COUNT(*) FROM videos")" == "[(0,)]" && "$(ask mvlib42 "SELECT COUNT(*) FROM candidates")" == "[(0,)]" && ! -e "$WORK/mvlib42/Elle/Eleven [elv].mkv" ]]
 grep -q '"event":"withdrawn"' "$WORK/mvlib42/.mvplayer/import-log.jsonl"
-! grep -q ytsearch "$WORK/site-args" 2>/dev/null
+[[ ! -e "$WORK/site-args" ]]
 
 echo "== short tracks, and the TV size"
 # A track under 1:20 is not looked up: an interlude, a jingle. A show's
@@ -1539,7 +1573,7 @@ guard() { echo 0 > "$WORK/guarded"; rm -f "$WORK/guard-args"; MVPLAYER_PAUSE_SEC
 OUT=$(guard --mv-dir "$WORK/mvlib13")
 echo "$OUT" | grep -E "^\[import\] paused|^done:" | cut -c1-70
 [[ "$OUT" == *"paused for 0:01"* && "$OUT" == *"done: 0 videos"* ]]
-! grep -q -e "--cookies" "$WORK/guard-args"
+fails grep -q -e "--cookies" "$WORK/guard-args"
 OUT=$(guard --mv-dir "$WORK/mvlib14" --sign-in-on-bot-check)
 echo "$OUT" | grep -E "^\[import\] paused|^done:" | cut -c1-70
 [[ "$OUT" != *"paused for"* && "$OUT" == *"done: 1 videos; tracks: done=1"* ]]
@@ -1547,7 +1581,7 @@ echo "$OUT" | grep -E "^\[import\] paused|^done:" | cut -c1-70
 # without trying that again.
 [[ $(cat "$WORK/guarded") -eq 1 ]]
 [[ $(grep -c -e "--cookies" "$WORK/guard-args") -ge 2 ]]
-! grep -q -e "--cookies $WORK/cookies.txt" "$WORK/guard-args"
+fails grep -q "cookies\.txt" "$WORK/guard-args"
 # Cookies the browser has rotated since: yt-dlp carries on as a guest and is
 # refused like one. The pause says what is wrong.
 touch "$WORK/guard-expired"
@@ -1823,7 +1857,7 @@ echo "$OUT" | grep -E "^\[scan\]|^\[import\] Eve|^done:" | cut -c1-120
 grep -q '"what":"unskipped"' "$WORK/mvlib-j9/.mvplayer/import-log.jsonl"
 cat "$WORK/judge-answers.json.asked"
 [[ "$(cat "$WORK/judge-answers.json.asked")" == "query claude-sonnet-5-5 images=0 sound=yes desc=no" ]]
-rm -f "$WORK/judge-answers.json.asked"
+rm -f "$WORK/judge-answers.json.asked"; forget mvlib-j9
 OUT=$(MVPLAYER_YTDLP="$EMPTY" MVPLAYER_CLAUDE_API="http://127.0.0.1:$JUDGE_PORT" timeout 120 "$BUILD/mvplayer-import" --music-dir "$WORK/lib6" --mv-dir "$WORK/mvlib-j9" --jobs 1 --judge judge --claude-key-file "$WORK/claude-key" 2>&1)
 [[ ! -e "$WORK/judge-answers.json.asked" && "$(judge_db mvlib-j9 "SELECT state, message FROM tracks WHERE title = 'MC1'")" == "[('skipped', 'the judge: a talk track')]" ]]
 [[ $(grep -c '"what":"unskipped"' "$WORK/mvlib-j9/.mvplayer/import-log.jsonl") -eq 1 ]]
@@ -1834,11 +1868,12 @@ OUT=$(judge --mv-dir "$WORK/mvlib-j10")
 [[ "$(cat "$WORK/judge-answers.json.asked")" == "query claude-sonnet-5-5 images=0 sound=no desc=no" ]]
 
 # V5: the judge cannot answer: the lookup is postponed as for a pause, and the pause says why.
-OUT=$(MVPLAYER_CLAUDE_API="http://127.0.0.1:1" MVPLAYER_YTDLP="$SITE" MVPLAYER_PAUSE_SECS=1 timeout 60 "$BUILD/mvplayer-import" --music-dir "$WORK/lib5" --mv-dir "$WORK/mvlib-j6" --jobs 1 --judge judge --claude-key-file "$WORK/claude-key" 2>&1 || true)
+# (It goes on asking, until the time is up: 124.)
+OUT=$(MVPLAYER_CLAUDE_API="http://127.0.0.1:1" MVPLAYER_YTDLP="$SITE" MVPLAYER_PAUSE_SECS=1 fails 124 timeout 20 "$BUILD/mvplayer-import" --music-dir "$WORK/lib5" --mv-dir "$WORK/mvlib-j6" --jobs 1 --judge judge --claude-key-file "$WORK/claude-key")
 echo "$OUT" | grep -E "^\[import\] paused|^done:" | cut -c1-110
 [[ "$OUT" == *"paused for 0:01: The judge cannot answer"* ]]
 # No key: refused up front.
-! "$BUILD/mvplayer-import" --music-dir "$WORK/lib5" --mv-dir "$WORK/mvlib-j7" --judge judge --claude-key-file "$WORK/no-such-key" >/dev/null 2>&1
+fails "$BUILD/mvplayer-import" --music-dir "$WORK/lib5" --mv-dir "$WORK/mvlib-j7" --judge judge --claude-key-file "$WORK/no-such-key"
 # Off, the rules decide as before: the judge is not asked.
 rm -f "$WORK/judge-answers.json.asked"
 OUT=$(MVPLAYER_YTDLP="$SITE" MVPLAYER_CLAUDE_API="http://127.0.0.1:$JUDGE_PORT" timeout 120 "$BUILD/mvplayer-import" --allow-still-images --music-dir "$WORK/lib5" --mv-dir "$WORK/mvlib-j8" --jobs 1 2>&1)
@@ -1854,7 +1889,7 @@ ffmpeg -v error -y -f lavfi -i "$(song 247 29)" -metadata title="Before" -metada
 OUT=$("$BUILD/mvplayer-import" tags "$WORK/libt/T/t.flac" TITLE="After" ALBUM="An Album" GENRE= 2>/dev/null)
 echo "$OUT" | grep -E "^(TITLE|ALBUM|GENRE|ARTIST)="
 [[ "$OUT" == *"TITLE=After"* && "$OUT" == *"ALBUM=An Album"* && "$OUT" == *"ARTIST=Tee"* && "$OUT" != *"GENRE="* ]]
-! "$BUILD/mvplayer-import" tags "$WORK/libt/T/t.flac" nonsense >/dev/null 2>&1
+fails 2 "$BUILD/mvplayer-import" tags "$WORK/libt/T/t.flac" nonsense
 MVPLAYER_YTDLP="$FAKE" MVPLAYER_PAUSE_SECS=1 timeout 60 "$BUILD/mvplayer-import" --music-dir "$WORK/libt" --mv-dir "$WORK/mvlib-t" >/dev/null 2>&1
 [[ "$(python3 -c "import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).execute('SELECT title, state FROM tracks').fetchall())" "$WORK/mvlib-t/.mvplayer/library.db")" == "[('After', 'not_found')]" ]]
 OUT=$("$BUILD/mvplayer-import" tags "$WORK/libt/T/t.flac" TITLE="Later" --mv-dir "$WORK/mvlib-t" 2>/dev/null)
@@ -1879,7 +1914,8 @@ ffmpeg -v error -y -f lavfi -i "color=c=blue:s=320x320:d=1" -frames:v 1 "$WORK/c
 OUT=$("$BUILD/mvplayer-import" tags "$WORK/art.flac" PICTURE="$WORK/cover2.jpg" 2>/dev/null)
 echo "$OUT" | grep "^PICTURE="
 [[ "$OUT" == *"PICTURE=image/jpeg, $(stat -c %s "$WORK/cover2.jpg") bytes"* ]]
-[[ "$("$BUILD/mvplayer-import" tags "$WORK/libt/T/t.flac" 2>/dev/null)" != *"PICTURE="* ]]
+OUT=$("$BUILD/mvplayer-import" tags "$WORK/libt/T/t.flac" 2>/dev/null)
+[[ "$OUT" == *"TITLE=Later"* && "$OUT" != *"PICTURE="* ]]
 
 # The Settings window, offscreen (see ci/settings-check.py): the row of tabs
 # stays put whatever the window shows, and a missing music folder comes first.
@@ -1901,7 +1937,7 @@ if [[ -z "$EXE" ]]; then
         exit 1
     fi
     for _ in $(seq 1 100); do kill -0 "$UI_PID" 2>/dev/null || break; sleep 0.2; done # it quits itself
-    kill "$UI_PID" 2>/dev/null || true
+    fails kill "$UI_PID" > /dev/null; wait "$UI_PID"
 fi
 
 echo "== binaries start"
@@ -1947,7 +1983,7 @@ PY
         exit 1
     fi
     for _ in $(seq 1 100); do kill -0 "$UI_PID" 2>/dev/null || break; sleep 0.2; done # it quits itself
-    kill "$UI_PID" 2>/dev/null || true
+    fails kill "$UI_PID" > /dev/null; wait "$UI_PID"
 fi
 
 # The player itself, offscreen and muted, on an album of two 40 s songs,
@@ -1970,7 +2006,7 @@ if [[ -z "$EXE" ]]; then
         exit 1
     fi
     for _ in $(seq 1 100); do kill -0 "$UI_PID" 2>/dev/null || break; sleep 0.2; done # it quits itself
-    kill "$UI_PID" 2>/dev/null || true
+    fails kill "$UI_PID" > /dev/null; wait "$UI_PID"
 
     # The same album, now with videos: one of its first song, two whose
     # tracks are gone, and a long queue under review for its second. Each
@@ -2003,7 +2039,7 @@ PY
         exit 1
     fi
     for _ in $(seq 1 100); do kill -0 "$UI_PID" 2>/dev/null || break; sleep 0.2; done
-    kill "$UI_PID" 2>/dev/null || true
+    fails kill "$UI_PID" > /dev/null; wait "$UI_PID"
 fi
 
 # The player itself, offscreen and muted: orphaned videos are deleted with a
@@ -2037,7 +2073,7 @@ PY
         exit 1
     fi
     for _ in $(seq 1 100); do kill -0 "$UI_PID" 2>/dev/null || break; sleep 0.2; done # it quits itself
-    kill "$UI_PID" 2>/dev/null || true
+    fails kill "$UI_PID" > /dev/null; wait "$UI_PID"
 fi
 
 # The desktop's own dialogs for folders and files, asked for over D-Bus of a
