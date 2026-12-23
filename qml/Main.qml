@@ -1228,6 +1228,15 @@ ApplicationWindow {
         case "add-music": App.addMusicDir(arg); return "ok" // ticks a folder (widening the base if it lies outside)
         case "remove-music": App.removeMusicDir(arg); return "ok" // unticks one
         case "base-dir": App.baseDir = arg; return "ok" // the base directory the folder tree shows
+        // choose base|videos|folder|file|cookies|picture: the dialog of that button in Settings or the tag editor (folder, file: to re-import);
+        // choosing <same>: "qt" while that is Qt's own dialog, else "no" (the desktop's is not the app's to see)
+        case "choose":
+        case "choosing": {
+            const dialog = arg === "picture" ? tagEditor.artDialog : settings.pathDialog(arg)
+            if (!dialog) return "no such dialog"
+            if (cmd === "choosing") return dialog.qtDialogOpen ? "qt" : "no"
+            dialog.open(); return "ok"
+        }
         case "check-folder": App.setFolderChecked(arg, true); return "ok"
         case "uncheck-folder": App.setFolderChecked(arg, false); return "ok"
         case "folder-expand": { // folder-expand <path>: opens or closes a folder of the tree

@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls.Basic
-import QtQuick.Dialogs
 import MvPlayer.Core
 
 // Editing the tags of music files, written into the files themselves (the
@@ -74,12 +73,14 @@ Popup {
             writing = true
     }
 
-    FileDialog {
+    readonly property alias artDialog: artDialog // for automation
+    PathDialog {
         id: artDialog
         title: "Choose a picture"
         nameFilters: ["Pictures (*.jpg *.jpeg *.png *.webp *.bmp)", "All files (*)"]
+        subject: root.trackIds // new with every opening of the editor
         currentFolder: root.firstTrack ? App.pathToUrl(root.firstTrack.path.replace(/[\\/][^\\/]*$/, "")) : ""
-        onAccepted: root.art = selectedFile
+        onAccepted: root.art = selected
     }
 
     Connections {

@@ -1,6 +1,5 @@
 import QtQuick
 import QtQuick.Controls.Basic
-import QtQuick.Dialogs
 import MvPlayer.Core
 
 // Library folders, looks, playback, import behaviour, the channels you
@@ -76,36 +75,43 @@ Popup {
     ]
     readonly property bool customAccent: accentPresets.indexOf(App.accent) < 0
 
-    FolderDialog {
+    PathDialog {
         id: musicDialog
+        folder: true
         title: "Select the base directory of your music"
         currentFolder: App.pathToUrl(App.baseDir)
-        onAccepted: App.baseDir = App.urlToPath(selectedFolder)
+        onAccepted: App.baseDir = App.urlToPath(selected)
     }
-    FolderDialog {
+    PathDialog {
         id: mvDialog
+        folder: true
         title: "Choose where music videos are stored"
         currentFolder: App.pathToUrl(App.mvDir)
-        onAccepted: App.mvDir = App.urlToPath(selectedFolder)
+        onAccepted: App.mvDir = App.urlToPath(selected)
     }
 
-    FolderDialog {
+    PathDialog {
         id: reimportFolderDialog
+        folder: true
         title: "Re-import the music in a folder"
         currentFolder: App.pathToUrl(App.musicDirs.length > 0 ? App.musicDirs[0] : "")
-        onAccepted: reimport.queued(App.reimportPath(App.urlToPath(selectedFolder)), App.urlToPath(selectedFolder))
+        onAccepted: reimport.queued(App.reimportPath(App.urlToPath(selected)), App.urlToPath(selected))
     }
-    FileDialog {
+    PathDialog {
         id: reimportFileDialog
         title: "Re-import a music file"
         currentFolder: App.pathToUrl(App.musicDirs.length > 0 ? App.musicDirs[0] : "")
-        onAccepted: reimport.queued(App.reimportPath(App.urlToPath(selectedFile)), App.urlToPath(selectedFile))
+        onAccepted: reimport.queued(App.reimportPath(App.urlToPath(selected)), App.urlToPath(selected))
     }
-    FileDialog {
+    PathDialog {
         id: cookiesDialog
         title: "Choose the cookies.txt exported from your browser"
         nameFilters: ["Cookie files (*.txt)", "All files (*)"]
-        onAccepted: root.cookiesError = App.importCookies(App.urlToPath(selectedFile))
+        onAccepted: root.cookiesError = App.importCookies(App.urlToPath(selected))
+    }
+    // For automation: the dialog behind a "Choose…" button, by what is chosen.
+    function pathDialog(what) {
+        return ({ base: musicDialog, videos: mvDialog, folder: reimportFolderDialog, file: reimportFileDialog, cookies: cookiesDialog })[what] || null
     }
     property string cookiesError: ""
     property string keyError: ""

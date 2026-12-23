@@ -6,6 +6,7 @@
 #include "ui/MpvItem.h"
 #include "ui/PageKeys.h"
 #include "ui/PointerPacer.h"
+#include "ui/PortalDialog.h"
 #include "ui/SingleInstance.h"
 #include "ui/WindowFrame.h"
 #include "ui/YtDlpUpdater.h"
@@ -115,6 +116,7 @@ int main(int argc, char **argv)
 
     const char *uri = "MvPlayer.Core";
     qmlRegisterType<MpvItem>(uri, 1, 0, "MpvItem");
+    qmlRegisterType<PortalDialog>(uri, 1, 0, "PortalDialog");
     qmlRegisterSingletonInstance(uri, 1, 0, "App", &controller);
     qmlRegisterSingletonInstance(uri, 1, 0, "FrameStats", &frameStats);
     qmlRegisterSingletonInstance(uri, 1, 0, "IdleInhibitor", &idleInhibitor);
