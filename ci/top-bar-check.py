@@ -4,8 +4,9 @@
 # and muted, and runs this): that everything in it has its place in every
 # window, and that the way to the review queue stays while the last verdict
 # can be taken back there. The library: videos "One" and "Two" under review,
-# with the judge's answers to both, in advice mode; two orphans; and tracks
-# whose lookup does not end, so that the import's progress is on show.
+# with the judge's answers to both, in advice mode, only the first a sure one;
+# two orphans; and tracks whose lookup does not end, so that the import's
+# progress is on show.
 # Usage: top-bar-check.py <socket>
 import json
 import socket
@@ -93,7 +94,10 @@ def names(items):
 
 def resize(width):
     player("window-size %dx700" % width)
-    return player.bar(lambda p: p["bar"]["x"] + p["bar"]["width"] == width)
+    p = player.bar(lambda p: p["bar"]["x"] + p["bar"]["width"] == width)
+    if p["bar"]["x"] + p["bar"]["width"] != width:
+        raise SystemExit("the window does not get %d px wide: %s" % (width, p["bar"]))
+    return p
 
 
 # What is wrong with the places in the bar: something over its neighbor, the
@@ -118,15 +122,12 @@ def clashes(p):
     return wrong
 
 
-# The same while everything moves to its place: what is seen of it twice in a
-# row (a place may be read before the frame it is for).
+# The same while everything moves to its place.
 def clashes_on_the_way(duration=0.6):
-    seen, last, until = set(), set(), time.time() + duration
+    seen, until = set(), time.time() + duration
     while time.time() < until:
-        now = {w.split(" by ")[0] for w in clashes(json.loads(player("top-bar")))}
-        seen |= now & last
-        last = now
-        time.sleep(0.03)
+        seen |= {w.split(" by ")[0] for w in clashes(json.loads(player("top-bar")))}
+        time.sleep(0.02)
     return sorted(seen)
 
 
@@ -177,11 +178,16 @@ def main():
             # Bugs caught: 0, False positives: 0
             # What "Accept all" asks has its place too, alone if it must; and
             # a click right after the first does nothing, be it on the button
-            # that comes up in the bar or on the card that the menu uncovers.
-            if "accept-all" in names(player.bar()["tools"]):
-                click(pick("accept-all"))
+            # that comes up in the bar, on another row of the menu while that
+            # fades out, or on the card that the menu uncovers.
+            button = [t for t in player.bar()["tools"] if t["name"] == "accept-all"]
+            if button:
+                start = time.time()
+                click(button[0])
+                click(button[0])
                 go = [t for t in json.loads(player("top-bar"))["tools"] if t["name"] == "go"]
-                click(go[0])
+                if time.time() - start < 0.4:  # (else it would be ready, on a slow machine)
+                    click(go[0])
             else:
                 pick("sort")
                 row = [t for t in player.bar(lambda p: p["menu"])["menu"] if t["name"] == "accept-all"][0]
@@ -189,22 +195,30 @@ def main():
                 x = min(max(x, row["x"] + 2), row["x"] + row["width"] - 2)
                 y = min(max(y, row["y"] + 2), row["y"] + row["height"] - 2)
                 player("click %d %d" % (x, y))
+                player("click %d %d" % (x, y))
                 time.sleep(0.2)  # (the menu is gone by then)
                 player("click %d %d" % (x, y))
+            time.sleep(0.5)  # (the bar waits that long)
             p = player.bar(lambda p: "question" in names(p["tools"]) and not p["menu"])
             alone = "mode" not in names(p["tools"])
             fits(name + "the question" + (" alone" if alone else ""), p, QUESTION | also | (set() if alone else ALWAYS))
-            time.sleep(0.5)  # (its buttons wait that long)
             check(name + "nothing is carried out yet", player.state()["reviewCount"] == 2)
             pick("cancel")
             check(name + "back to the tools", not QUESTION & names(player.bar(lambda p: "mode" in names(p["tools"]))["tools"]))
 
             # Bugs caught: 0, False positives: 0
             # The search box, folded to its icon or not, opens to be typed in,
-            # and makes room at once for the tools that come back.
+            # is emptied with its ✕, and makes room at once for the tools that
+            # come back.
             pick("search")
             p = player.bar(lambda p: p["tools"][-1 - len(also)]["width"] >= 140)
             check(name + "the search box opens", p["tools"][-1 - len(also)]["width"] >= 140 and not clashes(p), *clashes(p))
+            player("type wo")
+            box = player.bar(lambda p: p["tools"][-1 - len(also)]["text"] == "wo")["tools"][-1 - len(also)]
+            player("click %d %d" % (box["x"] + box["width"] - 18, box["y"] + box["height"] / 2))
+            p = player.bar(lambda p: p["tools"][-1 - len(also)]["text"] == "")
+            check(name + "its ✕ empties it", box["text"] == "wo" and p["tools"][-1 - len(also)]["text"] == "" and p["tools"][-1 - len(also)]["width"] >= 140,
+                  box["text"], p["tools"][-1 - len(also)])
             player("key Escape")
             over = clashes_on_the_way()
             check(name + "the search box closes", "mode" in names(player.bar()["tools"]) and not over, *over)
@@ -217,7 +231,8 @@ def main():
             check(name + "the player is up", p["back"] is not None)
             fits(name + "over the player", p, ALWAYS | JUDGE | also)
             player("stop")
-            player.bar(lambda p: p["back"] is None)
+            over = clashes_on_the_way()
+            check(name + "back from the player", player.bar(lambda p: p["back"] is None)["back"] is None and not over, *over)
 
             # Bugs caught: 0, False positives: 0
             # Over the albums, beside the music panel.
@@ -242,21 +257,28 @@ def main():
     player("section review")
 
     # Bugs caught: 0, False positives: 0
+    # What "Accept all" asks is carried out by Go, once that has waited: the
+    # judge is sure of one of the two.
+    resize(1280)
+    pick("accept-all")
+    player.bar(lambda p: "go" in names(p["tools"]))
+    time.sleep(0.6)
+    pick("go")
+    check("Go carries it out", player.wait(lambda s: s["reviewCount"] < 2 and s["undo"])["reviewCount"] == 1)
+
+    # Bugs caught: 0, False positives: 0
     # The last video under review is judged and the section left: the way back
     # stays, and the verdict is taken back at its end.
-    resize(1280)
-    named = ""
-    for left in (1, 0):
-        time.sleep(0.6)  # (a card's buttons sleep for half a second after a verdict)
-        title, before = json.loads(player("order 1"))[0], named
-        player("click " + player("card video 0 reject"))
-        deadline = time.time() + 10
-        while True:  # (the Undo is there once the video is out of the queue)
-            s, named = player.state(), player("undo-button text")
-            if s["reviewCount"] == left and named not in (before, "not on show") or time.time() > deadline:
-                break
-            time.sleep(0.05)
-        check("judged, %d left" % left, s["reviewCount"] == left and named.startswith("Turned down") and title in named, title, named)
+    time.sleep(0.6)  # (the cards close up)
+    title = json.loads(player("order 1"))[0]
+    player("click " + player("card video 0 reject"))
+    deadline = time.time() + 10
+    while True:  # (the Undo is there once the video is out of the queue)
+        s, named = player.state(), player("undo-button text")
+        if s["reviewCount"] == 0 and title in named or time.time() > deadline:
+            break
+        time.sleep(0.05)
+    check("the last one is judged", s["reviewCount"] == 0 and named.startswith("Turned down") and title in named, title, named)
     pick("review")
     check("the section is left", player.wait(lambda s: s["section"] == "library")["section"] == "library")
     pick("review")

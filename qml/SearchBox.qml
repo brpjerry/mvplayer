@@ -58,6 +58,9 @@ Item {
 
     TextInput {
         id: input
+        // A press in here leaves it the keyboard (see FocusRelease in
+        // main.cpp): the box would fold, and its ✕ go, from under the pointer.
+        readonly property Item focusArea: root
         anchors.left: glass.right
         anchors.leftMargin: 8
         anchors.right: clearButton.left

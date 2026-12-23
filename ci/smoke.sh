@@ -2154,7 +2154,7 @@ for n, title in enumerate(("One", "Two", "Three", "Four")):
         db.execute("INSERT INTO candidates (video_id, track_key) VALUES (?, ?)", (video, tracks[n][1]))
         db.execute("UPDATE tracks SET state = 'review' WHERE id = ?", (tracks[n][0],))
         db.execute("INSERT INTO judge_advice (video_id, track_key, mode, model, keep, probability, kind, note) VALUES (?, ?, 'advice', 'test', ?, ?, 'official music video', 'Made up.')",
-                   (video, tracks[n][1], n == 0, 0.95 if n == 0 else 0.05))
+                   (video, tracks[n][1], n == 0, 0.95 if n == 0 else 0.4))
 db.commit()
 PY
     printf '[import]\njudgeMode=advice\nconcurrency=1\n' > "$WORK/bar.conf"

@@ -23,6 +23,7 @@ Item {
     // itself, the heading, the tools on show from left to right and the rows
     // of the open menu, each by its objectName.
     function places() {
+        tools.forceLayout() // (a row puts its items in their places only with the next frame)
         const at = (item) => {
             const p = item.mapToItem(null, 0, 0)
             return { name: item.objectName, text: item.text || "", x: p.x, y: p.y, width: item.width, height: item.height }
@@ -92,7 +93,7 @@ Item {
         const typing = searchField.active
         const ways = sectionList.filter(sectionWanted).length
         const button = sortButton.width
-        const edge = playerView ? 56 : 12 // as far left as a tool may come
+        const edge = back.visible ? 56 : 12 // as far left as a tool may come (Back takes a moment to fade)
         // What the heading is to have: its title's width, within reason. It
         // makes room for what is typed.
         const heading = typing ? 0 : playerView ? 150 : Math.min(150, Math.max(90, title.implicitWidth))
@@ -312,6 +313,10 @@ Item {
                 sortMenu.close()
             }
         }
+        function canAccept() {
+            const plan = App.judgePlan()
+            return plan.accept + plan.reject > 0
+        }
         function acceptJudged() {
             const plan = App.judgePlan()
             if (plan.accept + plan.reject === 0) {
@@ -322,8 +327,8 @@ Item {
             }
         }
         Timer { id: nothing; interval: 2500 }
-        // Go or Cancel comes up where "Accept all" was: the second click of a
-        // double one is no answer, so they wait for a moment.
+        // Other buttons come up where "Accept all" was, Go or Cancel too: for
+        // the second click of a double one they wait for a moment.
         Timer { id: asked; interval: 500 }
 
         // Videos | Music
@@ -490,18 +495,15 @@ Item {
                     }
                 }
                 exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: Theme.fast } }
-                // On a pick, before it changes the menu's rows or its place:
-                // see uncovered, below.
-                function cover() {
-                    const at = sortButton.mapToItem(uncovered.parent, x, y)
-                    uncovered.x = at.x
-                    uncovered.y = at.y
-                    uncovered.width = width
-                    uncovered.height = height
-                    picked.restart()
-                }
+                // Closed by a pick, before that changes the menu's rows or
+                // its place.
                 function done() {
-                    cover()
+                    const at = sortButton.mapToItem(spent.parent, x, y)
+                    spent.x = at.x
+                    spent.y = at.y
+                    spent.width = width
+                    spent.height = height
+                    picked.restart()
                     close()
                 }
                 background: Rectangle {
@@ -527,7 +529,7 @@ Item {
                         text: acceptAll.text
                         icon: acceptAll.icon
                         // (With nothing to accept, the row says so.)
-                        onPicked: { sortMenu.cover(); tools.acceptJudged(); if (tools.judgePlan !== null) sortMenu.close() }
+                        onPicked: { if (tools.canAccept()) sortMenu.done(); tools.acceptJudged() }
                     }
                     Repeater {
                         model: root.folded.sections ? root.sectionList : []
@@ -560,7 +562,7 @@ Item {
                             required property var modelData
                             objectName: "sort-" + modelData.key
                             enabled: sortButton.sortable
-                            current: root.shownModel.sortMode === modelData.key
+                            current: sortButton.sortable && root.shownModel.sortMode === modelData.key
                             text: modelData.label
                             icon: current ? Icons.check : ""
                             onPicked: { sortMenu.done(); root.shownModel.sortMode = modelData.key }
@@ -619,12 +621,21 @@ Item {
         }
     }
 
-    // The sort menu closes on a pick, and the cards under it have buttons too:
-    // the second click of a double one on a row is not for them.
+    // While Go and Cancel wait, so do the tools beside them. (Over them all: a
+    // press from before they are ready counts for none.)
     MouseArea {
-        id: uncovered
+        anchors.fill: tools
+        anchors.rightMargin: root.windowButtons ? windowControls.width : 0
+        acceptedButtons: Qt.AllButtons
+        visible: asked.running
+    }
+    // Where the sort menu was, for a moment after a pick: the second click of a
+    // double one is neither for another row, while the menu fades out, nor for
+    // the button of a card under it.
+    MouseArea {
+        id: spent
         parent: root.Overlay.overlay ? root.Overlay.overlay : root
-        z: -1 // (never over a menu)
+        z: 1000 // over the menu
         acceptedButtons: Qt.AllButtons
         visible: picked.running
         Timer { id: picked; interval: 500 }

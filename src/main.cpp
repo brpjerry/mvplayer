@@ -160,8 +160,12 @@ int main(int argc, char **argv)
                 QQuickItem *field = window ? window->activeFocusItem() : nullptr;
                 if (!field || !(field->inherits("QQuickTextInput") || field->inherits("QQuickTextEdit")))
                     return false;
-                const QPointF local = field->mapFromScene(static_cast<QMouseEvent *>(e)->scenePosition());
-                if (!field->contains(local))
+                // (A field can have a larger area of its own, with buttons in it.)
+                auto *area = field->property("focusArea").value<QQuickItem *>();
+                if (!area)
+                    area = field;
+                const QPointF local = area->mapFromScene(static_cast<QMouseEvent *>(e)->scenePosition());
+                if (!area->contains(local))
                     field->setFocus(false);
                 return false;
             }
