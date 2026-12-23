@@ -845,10 +845,13 @@ bool ImportManager::giveVideoTo(const VideoInfo &video, const TrackInfo &track, 
         return false;
     std::optional<VideoInfo> v = m_db->video(video.id);
     if (!v) {
-        // Deleted while the file was built, which brought it back.
-        clearAway(video);
+        // Deleted while the file was built, which brought it back; or the
+        // library cannot be read, which says nothing about the file.
+        const bool deleted = m_db->lacksVideo(video.ytId);
+        if (deleted)
+            clearAway(video);
         if (error)
-            *error = QStringLiteral("the video was deleted meanwhile");
+            *error = deleted ? QStringLiteral("the video was deleted meanwhile") : QStringLiteral("the library could not be read");
         return false;
     }
     v->title = track.title;
@@ -1776,12 +1779,14 @@ QSet<qint64> ImportManager::untrackedIds() const
     return m_db->untrackedVideoIds();
 }
 
-void ImportManager::removeUntracked(const VideoInfo &v)
+bool ImportManager::removeUntracked(const VideoInfo &v)
 {
     m_db->removeAbsentTracksOf(v.id);
-    m_db->removeVideo(v.id);
+    if (!m_db->removeVideoWithoutTracks(v.id))
+        return false;
     clearAway(v);
     emit videoRemoved(v.id);
+    return true;
 }
 
 bool ImportManager::dropBrokenVideos(const TrackInfo &track)
@@ -1891,7 +1896,8 @@ int ImportManager::deleteUntracked(QString *whyNot)
     QJsonArray names;
     int deleted = 0;
     for (const VideoInfo &v : m_db->untrackedVideos()) {
-        removeUntracked(v);
+        if (!removeUntracked(v))
+            continue;
         names.append(QJsonObject{{QStringLiteral("ytId"), v.ytId}, {QStringLiteral("title"), v.title}, {QStringLiteral("artist"), v.artist}});
         ++deleted;
     }
@@ -1925,9 +1931,8 @@ bool ImportManager::deleteUntracked(qint64 videoId, QString *whyNot)
     if (!m_started || m_scanning)
         return false;
     const std::optional<VideoInfo> v = m_db->video(videoId);
-    if (!v || v->review || !m_db->untrackedVideoIds().contains(videoId))
+    if (!v || v->review || !m_db->untrackedVideoIds().contains(videoId) || !removeUntracked(*v))
         return false;
-    removeUntracked(*v);
     qInfo().noquote() << QStringLiteral("[library] deleted “%1” (%2), whose tracks are gone").arg(v->title, v->ytTitle);
     appendLog({{QStringLiteral("event"), QStringLiteral("untracked-deleted")},
                {QStringLiteral("videos"), QJsonArray{QJsonObject{{QStringLiteral("ytId"), v->ytId}, {QStringLiteral("title"), v->title},
@@ -2702,9 +2707,8 @@ void ImportManager::replaceWithJob(const VideoInfo &video, const TrackInfo &trac
     // Once the track has the chosen one. Where another track took the old one
     // over meanwhile, it stays.
     const auto remove = [&](const VideoInfo &old) {
-        if (!m_db->tracksForVideo(old.id, true).isEmpty())
+        if (!m_db->removeVideoWithoutTracks(old.id))
             return false;
-        m_db->removeVideo(old.id);
         removeVideoFiles(old);
         emit videoRemoved(old.id);
         return true;

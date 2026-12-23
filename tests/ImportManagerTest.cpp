@@ -873,9 +873,11 @@ private slots:
         QSignalSpy idle(lib.importer.get(), &ImportManager::idle);
         lib.importer->rescan();
         QTRY_VERIFY_WITH_TIMEOUT(site.asked(QStringLiteral("up.video")), 30000);
-        QSignalSpy stages(lib.importer.get(), &ImportManager::replaceStageChanged);
+        bool started = false;
+        const QObject here; // (told in this thread)
+        connect(lib.importer.get(), &ImportManager::replaceStageChanged, &here, [&] { started = true; });
         QVERIFY(lib.importer->replaceWith(old, QStringLiteral("up")));
-        QTRY_VERIFY_WITH_TIMEOUT(!stages.isEmpty(), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(started, 30000);
         QVERIFY(site.release(QStringLiteral("up.video")));
         QVERIFY(idle.wait(60000));
 

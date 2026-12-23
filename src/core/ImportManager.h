@@ -286,7 +286,7 @@ private:
     void undoJob(const Undo &undo);
     void enqueue(qint64 trackId);
     // Deletes an untracked video with what is kept beside it.
-    void removeUntracked(const VideoInfo &v);
+    bool removeUntracked(const VideoInfo &v); // unless a track has it by now
     // Deletes a video's files, and its folder if that is left empty.
     void clearAway(const VideoInfo &v);
     void removeEmptyFolderOf(const VideoInfo &v);

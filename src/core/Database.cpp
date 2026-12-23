@@ -1985,3 +1985,11 @@ void Database::removeVideo(qint64 id)
     q.addBindValue(id);
     run(q);
 }
+
+bool Database::removeVideoWithoutTracks(qint64 id)
+{
+    QSqlQuery q(conn());
+    q.prepare(QStringLiteral("DELETE FROM videos WHERE id = ? AND NOT EXISTS (SELECT 1 FROM tracks WHERE video_id = videos.id)"));
+    q.addBindValue(id);
+    return run(q) && q.numRowsAffected() > 0;
+}
