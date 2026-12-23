@@ -262,7 +262,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
 <section id="B">
   <header>
     <h2><span class="tag">B</span> Search and MusicBrainz</h2>
-    <p>Four queries, tried in order, ten results each: <code>artist title</code>, then with <code>MV</code>, <code>music video</code>, <code>official video</code> added. The artist is the first album artist. Results are remembered for a day. Beside them, MusicBrainz is asked for the music video of the track's recording (B7–B16). The recordings are found by the file's tags, its title and, on AcoustID, its sound.</p>
+    <p>Four queries, tried in order, ten results each: <code>artist title</code>, then with <code>MV</code>, <code>music video</code>, <code>official video</code> added. The artist is the first album artist. Results are remembered for a day. Beside them, MusicBrainz is asked for the music video of the track's recording (B7–B17). The recordings are found by the file's tags, its title and, on AcoustID, its sound.</p>
     <div class="where">Matcher::searchQueries · YtDlp::search · ImportManager::runJob · MusicBrainz::recordingsOf · MusicBrainz::musicVideosOf · AcoustID::recordingsOf</div>
   </header>
   <div class="scroll">
@@ -309,7 +309,9 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
         <li id="B12"><div class="row"><a class="id" href="#B12">B12</a><span class="when">No music video, or none with an upload on YouTube</span><span class="out go">nothing from MusicBrainz</span>
           <span class="why">A YouTube link on the recording itself is not taken: that is the song's audio there (the "<i>Artist</i> - Topic" upload, a lyric video), not its music video. Of 5 such links on tracks that had their video, none was that video.</span></div></li>
         <li id="B13"><div class="row"><a class="id" href="#B13">B13</a><span class="when">MusicBrainz cannot be reached</span><span class="out go">nothing from MusicBrainz, this time</span>
-          <span class="why">Not a failure of the lookup: the search is enough to go on. MusicBrainz is asked again after a day (B14).</span></div></li>
+          <span class="why">No answer within <span class="num">20 s</span>, or still an error after B17. Not a failure of the lookup: the search is enough to go on. MusicBrainz is asked again after a day (B14).</span></div></li>
+        <li id="B17"><div class="row"><a class="id" href="#B17">B17</a><span class="when">MusicBrainz answers with an error of its own (HTTP 5xx), or the connection breaks off</span><span class="out go">the same request again, twice at most</span>
+          <span class="why">After <span class="num">2 s</span>, then after <span class="num">5 s</span>. Such an error can be gone a moment later, and without this rule a single one costs the track everything MusicBrainz knows for a day (B14), and every track of the artist the artist's channels (R5), which are asked for the same way. A request that gets no answer in 20 s is not repeated: a lookup would stand still for a minute. In one run of two lookups both lost MusicBrainz so, one to a 504 and one to a closed connection.</span></div></li>
       </ul>
     </li>
     <li id="B14"><div class="row"><a class="id" href="#B14">B14</a><span class="q">What MusicBrainz says is kept</span>
@@ -806,6 +808,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
     <tr><td class="n">10 s</td><td>a MusicBrainz recording's length against the track's, for it to be the track's recording</td><td>B8, B9, B15</td><td><code>MusicBrainz kLengthSlack</code></td></tr>
     <tr><td class="n">30 days · 1 day</td><td>before MusicBrainz is asked again about a recording; after it could not be reached</td><td>B14</td><td><code>Database musicVideosKnown</code></td></tr>
     <tr><td class="n">1 a second</td><td>requests to MusicBrainz, the artist's channels included</td><td>B14, R5</td><td><code>MusicBrainz::get</code></td></tr>
+    <tr><td class="n">2 · 2 s, 5 s</td><td>times a request to MusicBrainz is repeated after an error; the wait before each</td><td>B17</td><td><code>MusicBrainz::get</code></td></tr>
     <tr><td class="n">0.9</td><td>AcoustID's score, for a recording it names to be the track's</td><td>B15</td><td><code>AcoustID kSureScore</code></td></tr>
     <tr><td class="n">3 a second</td><td>requests to AcoustID</td><td>B14</td><td><code>AcoustID::get</code></td></tr>
     <tr><td class="n">10</td><td>results asked of each query</td><td>B</td><td><code>YtDlp::search</code></td></tr>
