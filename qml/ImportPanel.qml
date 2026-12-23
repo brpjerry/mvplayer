@@ -85,7 +85,7 @@ Popup {
         boundsBehavior: Flickable.StopAtBounds
         model: root.unmatched
 
-        // The header grows upwards as jobs come and go: if its top was in
+        // The header grows upward as jobs come and go: if its top was in
         // view, it stays in view.
         property bool atTop: true
         onContentYChanged: atTop = contentY <= originY + 1

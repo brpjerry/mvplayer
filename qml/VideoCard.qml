@@ -117,7 +117,7 @@ Item {
             Behavior on scale { NumberAnimation { duration: Theme.slow; easing.type: Easing.OutBack; easing.overshoot: 1.4 } }
             Icon {
                 // The glyph's own box already sits right of the icon's
-                // centre (x 8..19 of 24), as on the control bar's button.
+                // center (x 8..19 of 24), as on the control bar's button.
                 anchors.centerIn: parent
                 path: Icons.play
                 size: 28

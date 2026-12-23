@@ -29,7 +29,7 @@ bool dominantHue(const QByteArray &rgba, double *hue, double *saturation)
         return false;
     const auto *p = reinterpret_cast<const uchar *>(rgba.constData());
 
-    // Hue histogram. Colourful, bright pixels count most; near-grey ones not at all.
+    // Hue histogram. Colorful, bright pixels count most; near-gray ones not at all.
     double weight[kBins] = {};
     double satSum[kBins] = {};
     double total = 0;
@@ -44,7 +44,7 @@ bool dominantHue(const QByteArray &rgba, double *hue, double *saturation)
         satSum[bin] += w * s;
         total += w;
     }
-    // Too little colour to call: a few stray pixels should not pick the accent.
+    // Too little color to call: a few stray pixels should not pick the accent.
     if (total < pixels * 0.012)
         return false;
 
@@ -58,7 +58,7 @@ bool dominantHue(const QByteArray &rgba, double *hue, double *saturation)
         }
     }
 
-    // Weighted circular mean over the winning bin and its neighbours.
+    // Weighted circular mean over the winning bin and its neighbors.
     double x = 0, y = 0, w = 0, s = 0;
     for (int d = -2; d <= 2; ++d) {
         const int i = (best + d + kBins) % kBins;
@@ -79,7 +79,7 @@ bool dominantHue(const QByteArray &rgba, double *hue, double *saturation)
 QColor fromHue(double hue, double saturation)
 {
     hue -= std::floor(hue);
-    // Keep it clearly coloured but never neon.
+    // Keep it clearly colored but never neon.
     const double s = std::clamp(0.4 + saturation * 0.6, 0.55, 0.9);
     // HSL lightness does not track perceived brightness across hues (yellow
     // is far brighter than blue), so solve for a fixed luminance instead.

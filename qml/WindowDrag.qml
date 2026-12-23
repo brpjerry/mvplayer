@@ -4,7 +4,7 @@ import MvPlayer.Core
 
 // Empty space that stands in for the title bar where the application draws
 // its own (see WindowFrame): dragging it moves the window, a double click
-// maximises or restores it. Put it behind the controls of the area it covers.
+// maximizes or restores it. Put it behind the controls of the area it covers.
 Item {
     id: root
 

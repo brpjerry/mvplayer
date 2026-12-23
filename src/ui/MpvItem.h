@@ -39,7 +39,7 @@ class MpvItem : public QQuickFramebufferObject
     Q_PROPERTY(double subtitleShadow READ subtitleShadow WRITE setSubtitleShadow NOTIFY subtitleStyleChanged)
     Q_PROPERTY(QSize videoSize READ videoSize NOTIFY videoSizeChanged)
     Q_PROPERTY(QString hwdec READ hwdec NOTIFY hwdecChanged)
-    // While enabled, `frameColor` follows the picture: an accent colour taken
+    // While enabled, `frameColor` follows the picture: an accent color taken
     // from a frame once a second.
     Q_PROPERTY(bool colorSampling READ colorSampling WRITE setColorSampling NOTIFY colorSamplingChanged)
     Q_PROPERTY(QColor frameColor READ frameColor NOTIFY frameColorChanged)

@@ -204,7 +204,7 @@ int main(int argc, char **argv)
                     wait.exec(QEventLoop::ExcludeSocketNotifiers);
                     if (result->image().isNull())
                         return QStringLiteral("failed");
-                    // On the window's own colour: the content item alone
+                    // On the window's own color: the content item alone
                     // leaves the background clear wherever nothing is drawn.
                     QImage flat(result->image().size(), QImage::Format_ARGB32_Premultiplied);
                     flat.fill(window->color());

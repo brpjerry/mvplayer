@@ -1349,7 +1349,7 @@ void Database::Transaction::end(bool save)
         qWarning().noquote() << "[db] cannot save a change:" << m_error;
     }
     // (Also after a COMMIT that failed: SQLite can leave it open, and then
-    // nobody could write to the library any more.)
+    // nobody could write to the library anymore.)
     if (!save && m_began)
         q.exec(QStringLiteral("ROLLBACK"));
     if (save || failed()) {

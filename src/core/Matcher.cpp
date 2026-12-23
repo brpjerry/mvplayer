@@ -281,7 +281,7 @@ bool Matcher::sameVersion(const TrackInfo &track, const QString &videoTitle, boo
     // Likewise "… ／mona（CV：夏川椎菜）", "（Vo：…）": the voice is named.
     static const QRegularExpression feat(QStringLiteral(" (?:feat|ft|featuring|cv|vo|vocal) (\\S+)"));
     const QString whose = title + album + tokens(track.artist) + tokens(track.albumArtist);
-    // The synthesised voices go by two names, and a tag has one of them.
+    // The synthesized voices go by two names, and a tag has one of them.
     static const QVector<QStringList> voices = {
         {QStringLiteral("初音ミク"), QStringLiteral("hatsune miku"), QStringLiteral("miku")},
         {QStringLiteral("鏡音リン"), QStringLiteral("kagamine rin")},
@@ -309,7 +309,7 @@ bool Matcher::sameVersion(const TrackInfo &track, const QString &videoTitle, boo
         }
         return false;
     };
-    // On the artist's own channel a synthesised voice is simply who sings
+    // On the artist's own channel a synthesized voice is simply who sings
     // the artist's songs, credited or not in the tags. A human singer
     // credited there is still another version (the producer's channel).
     const auto synthesised = [](const QString &singer) {
@@ -442,7 +442,7 @@ void Matcher::rank(const TrackInfo &track, QVector<YtCandidate> &candidates,
     // YouTube's own name for the artist: its auto-generated "Artist - Topic"
     // upload of the song is among the results, in whatever script the
     // artist goes by there. It serves as another name of the artist for
-    // this lookup — the tag may be romanised and the channel not.
+    // this lookup — the tag may be romanized and the channel not.
     TrackInfo known = track;
     for (const YtCandidate &c : std::as_const(candidates)) {
         const QString ch = c.channel.trimmed();

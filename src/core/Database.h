@@ -44,7 +44,7 @@ public:
     // Records the outcome of a lookup, for every file of the track's recording.
     void setTrackResult(qint64 id, const QString &state, qint64 videoId, const QString &message);
     // A video has one track: every other track that has this one, in the
-    // music folders or gone from them, has no video any more and waits for
+    // music folders or gone from them, has no video anymore and waits for
     // a lookup. Returns the ones in the music folders.
     QVector<TrackInfo> unlinkOthers(qint64 videoId, const TrackInfo &keeper);
     // The same for every track that has the video: it is about to be
@@ -138,7 +138,7 @@ public:
     void joinRecording(qint64 trackId, qint64 memberId, bool trackLeads);
     // A recording without a video is searched for once more under each
     // title its files carry that has not been tried: the same song may be
-    // tagged in the original script in one place and romanised in another.
+    // tagged in the original script in one place and romanized in another.
     // Makes one such file per recording pending; returns how many.
     int requeueUntriedTitles();
     // The tracks waiting for a lookup, one per recording: its best file.
@@ -171,7 +171,7 @@ public:
     // user said to keep all the same.
     QVector<VideoInfo> untrackedVideos();
     QSet<qint64> untrackedVideoIds();
-    // The user keeps an untracked video: it is not untracked any more.
+    // The user keeps an untracked video: it is not untracked anymore.
     void keepVideo(qint64 videoId);
     // Forgets the absent tracks of a video, for when the video is deleted:
     // if their files come back, they are looked up afresh.

@@ -632,19 +632,19 @@ ApplicationWindow {
         function onQuitRequested() { App.quit() }
     }
 
-    // ---- Accent colour -----------------------------------------------------
-    // Either the colour chosen in Settings, or ("auto") one that follows the
+    // ---- Accent color -----------------------------------------------------
+    // Either the color chosen in Settings, or ("auto") one that follows the
     // picture of the playing video, changing slowly.
     readonly property bool autoAccent: App.autoAccent
     Binding { target: window.mpv; property: "colorSampling"; value: window.autoAccent }
     // A track played from its file has no picture to sample: its album's
-    // cover gives the colour instead.
+    // cover gives the color instead.
     readonly property string trackAccent: autoAccent && player.current && player.current.kind === "track" && !player.videoUp
                                           ? App.coverAccent(player.current.thumb) : ""
     Binding {
         target: Theme
         property: "accentSource"
-        // The chosen colour; with Auto on, only until something plays.
+        // The chosen color; with Auto on, only until something plays.
         value: !window.autoAccent ? App.accent
              : window.trackAccent !== "" ? window.trackAccent
              : player.current && window.mpv.frameColorValid ? window.mpv.frameColor : App.accent
@@ -671,7 +671,7 @@ ApplicationWindow {
     Item {
         id: frame
         anchors.fill: parent
-        // A maximised window without its system frame overlaps the screen edges.
+        // A maximized window without its system frame overlaps the screen edges.
         anchors.margins: window.visibility === Window.Maximized ? WindowFrame.maximizedInset : 0
 
         Sidebar {
@@ -1294,7 +1294,7 @@ ApplicationWindow {
         case "ytdlp-update": YtDlpUpdater.update(); return "ok"
         case "ytdlp": return JSON.stringify({ version: YtDlpUpdater.version, busy: YtDlpUpdater.busy, status: YtDlpUpdater.status })
         case "fps": FrameStats.visible = arg !== "off"; return "ok"
-        case "accent": App.accent = arg; return "ok" // accent <colour>: the colour (also "auto": Auto on)
+        case "accent": App.accent = arg; return "ok" // accent <color>: the color (also "auto": Auto on)
         case "auto-accent": if (arg) App.autoAccent = arg !== "off"; return App.autoAccent ? "on" : "off" // auto-accent [on|off]
         case "theme": App.themeMode = arg; return "ok"
         case "add-music": App.addMusicDir(arg); return "ok" // ticks a folder (widening the base if it lies outside)

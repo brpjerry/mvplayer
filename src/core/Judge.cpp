@@ -466,7 +466,7 @@ Judge::Picture Judge::frames(const QString &file, double durationSec, const QStr
         ProcOptions o;
         o.cancel = cancel;
         o.timeoutMs = 60000;
-        // The frame for the judge, and a small grey copy for the check.
+        // The frame for the judge, and a small gray copy for the check.
         const ProcResult r = runProcess(toolPath(QStringLiteral("ffmpeg")),
                                         {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-nostdin"), QStringLiteral("-y"),
                                          QStringLiteral("-ss"), QString::number(durationSec * at, 'f', 2), QStringLiteral("-i"), file,

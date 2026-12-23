@@ -198,7 +198,7 @@ struct SystemVolume::Backend : public IAudioEndpointVolumeCallback
     {
         owner = o;
         const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        comHere = SUCCEEDED(init); // RPC_E_CHANGED_MODE: Qt initialised it already
+        comHere = SUCCEEDED(init); // RPC_E_CHANGED_MODE: Qt initialized it already
         if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator), reinterpret_cast<void **>(&enumerator))))
             return false;
         if (FAILED(enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device)))

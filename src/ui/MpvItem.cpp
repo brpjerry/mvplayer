@@ -120,7 +120,7 @@ public:
     }
 
 private:
-    // Reads a thumbnail-sized copy of the frame back for colour analysis.
+    // Reads a thumbnail-sized copy of the frame back for color analysis.
     // The read goes through a pixel buffer and is collected a few frames
     // later, so the render thread never waits for the GPU.
     void sampleFrame(QOpenGLFramebufferObject *fbo)
@@ -758,7 +758,7 @@ void MpvItem::drainEvents()
             break;
         }
         case MPV_EVENT_START_FILE: {
-            // Going on to a queued file: the colour starts afresh too.
+            // Going on to a queued file: the color starts afresh too.
             m_restartColor = true;
             char *path = nullptr;
             if (mpv_get_property(m_core->mpv, "path", MPV_FORMAT_STRING, &path) >= 0 && path) {

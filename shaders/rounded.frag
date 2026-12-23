@@ -12,7 +12,7 @@ layout(std140, binding = 0) uniform buf {
     vec2 size;      // item size in logical pixels
     float radius;   // corner radius in logical pixels
     vec2 uvScale;   // portion of the texture shown (for aspect-crop)
-    float zoom;     // extra zoom around the centre
+    float zoom;     // extra zoom around the center
     float dim;      // 0..1 darkening
 };
 

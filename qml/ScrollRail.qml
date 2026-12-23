@@ -3,7 +3,7 @@ import QtQuick
 // The scroll bar of a list: a thin bar that shows where the list is, shown
 // while it moves or while the pointer is over the strip it runs along. The
 // bar can be dragged; a press on the track beside it takes the list there
-// (the bar glides to the press, centred on it, and then follows the drag);
+// (the bar glides to the press, centered on it, and then follows the drag);
 // and the wheel over the strip scrolls the list as over the list itself,
 // also where the strip stands beside the list rather than on it.
 //

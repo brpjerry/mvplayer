@@ -170,7 +170,7 @@ QJsonObject measurements(const AudioAlign::Result &r)
     return {
         {QStringLiteral("trackSec"), round(r.trackSec, 1)},
         {QStringLiteral("videoSec"), round(r.videoSec, 1)},
-        // fingerprints: how much of the two is recognisably the same song
+        // fingerprints: how much of the two is recognizably the same song
         {QStringLiteral("fingerprintSec"), round(r.fpMatchedSec, 1)},
         {QStringLiteral("fingerprintCoverage"), whole > 0 ? round(r.fpMatchedSec / whole, 3) : 0},
         // waveform: how much is demonstrably the same recording
@@ -191,7 +191,7 @@ QJsonObject measurements(const AudioAlign::Result &r)
 // Is this the track's own recording, so that its audio can take the video's
 // place? Most of the track (or of a shorter video) has to be demonstrably
 // the same waveform. Measured on a real library: another master of the
-// recording (quieter, re-equalised, drifting, inverted) shows 77% and more;
+// recording (quieter, re-equalized, drifting, inverted) shows 77% and more;
 // another singer over the same backing 67%, a remix over the same vocal 59%,
 // live takes and covers 25–51%.
 constexpr double kOwnWaveform = 0.72;
@@ -936,7 +936,7 @@ void ImportManager::appendLog(const QJsonObject &entry)
     QMutexLocker lock(&m_logMutex);
     if (QFileInfo(path).size() > kLogRotateBytes) {
         // .1 is the newest of the old ones. Enough of them for the import
-        // of a large library to be looked into afterwards.
+        // of a large library to be looked into afterward.
         QFile::remove(path + QStringLiteral(".%1").arg(kLogGenerations));
         for (int n = kLogGenerations - 1; n >= 1; --n)
             QFile::rename(path + QStringLiteral(".%1").arg(n), path + QStringLiteral(".%1").arg(n + 1));
@@ -1141,7 +1141,7 @@ void ImportManager::withdraw(const TrackInfo &track, const QVector<VideoInfo> &f
 {
     for (const VideoInfo &was : from) {
         if (!claimVideo(was.ytId))
-            return; // cancelled
+            return; // canceled
         const auto release = qScopeGuard([&] { releaseVideo(was.ytId); });
         const std::optional<VideoInfo> v = m_db->video(was.id);
         if (!v || !v->review)
@@ -1376,7 +1376,7 @@ void ImportManager::approveJob(qint64 videoId, qint64 trackId, const ImportSetti
                 mine = i;
         }
         if (mine < 0)
-            return; // not a candidate of it (any more)
+            return; // not a candidate of it (anymore)
     }
 
     if (mine >= 0) {
@@ -2077,7 +2077,7 @@ bool ImportManager::dropBrokenVideos(const TrackInfo &track)
         if (QFileInfo(v.path).size() > 0)
             continue;
         if (!claimVideo(v.ytId))
-            break; // cancelled
+            break; // canceled
         const bool missing = !QFile::exists(v.path);
         // Whoever else had it, or was a candidate of it, looks again.
         QVector<TrackInfo> others = m_db->tracksForVideo(v.id);
@@ -2597,7 +2597,7 @@ bool ImportManager::dropOutdatedOptions(const TrackInfo &track)
         if (why.isEmpty())
             continue;
         if (!claimVideo(was.ytId))
-            break; // cancelled
+            break; // canceled
         const auto release = qScopeGuard([&] { releaseVideo(was.ytId); });
         const std::optional<VideoInfo> v = m_db->video(was.id);
         if (!v || !v->review)
@@ -3000,7 +3000,7 @@ void ImportManager::replaceWithJob(const VideoInfo &video, const TrackInfo &trac
     // bringing it in is waited for, and what it brought is used.
     report(QStringLiteral("Starting"));
     if (!claimVideo(ytId))
-        return; // cancelled
+        return; // canceled
     bool holding = true;
     const auto letGo = [&] {
         if (std::exchange(holding, false))
@@ -3556,7 +3556,7 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
 
     // Once the track has its video it is a candidate of nothing else: the
     // videos it leaves are settled when this lookup is over and holds no
-    // video any more (see withdraw).
+    // video anymore (see withdraw).
     QVector<VideoInfo> leaving;
     const auto leave = qScopeGuard([&] {
         if (!m_cancel && !leaving.isEmpty())
@@ -3576,7 +3576,7 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
     QString priorReason;
     bool priorKept = false;     // it is the track's video still, or one it is a candidate of
 
-    // The video the track had is not its video any more, and goes. (Not
+    // The video the track had is not its video anymore, and goes. (Not
     // where a track that has left the music folders has it too.)
     auto dropPrior = [&](const QString &why) {
         bool held = false;
@@ -5040,7 +5040,7 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
         return;
     }
 
-    // Brings one video into the library. Stopped: cancelled or postponed, and
+    // Brings one video into the library. Stopped: canceled or postponed, and
     // already dealt with.
     enum class Got { Ok, Failed, Stopped };
     // `review`: whether it came in for review, or (out) in the end did not.
@@ -5397,7 +5397,7 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
                 abandon();
                 return cleanup();
             }
-            // (Settled by another lookup meanwhile: not a question any more.)
+            // (Settled by another lookup meanwhile: not a question anymore.)
             const std::optional<VideoInfo> there = m_db->video(j.video.id);
             if (!there || !there->review)
                 continue;

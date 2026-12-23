@@ -74,7 +74,7 @@ TaskbarButtons::TaskbarButtons(MediaSession *session, QWindow *window)
     , m_window(window)
 {
     const HRESULT init = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-    m_comHere = SUCCEEDED(init); // RPC_E_CHANGED_MODE: initialised already, multithreaded
+    m_comHere = SUCCEEDED(init); // RPC_E_CHANGED_MODE: initialized already, multithreaded
     if (FAILED(::CoCreateInstance(__uuidof(TaskbarList), nullptr, CLSCTX_INPROC_SERVER, __uuidof(ITaskbarList3),
                                   reinterpret_cast<void **>(&m_taskbar)))) {
         m_taskbar = nullptr;

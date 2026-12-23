@@ -5,7 +5,7 @@ import QtQuick
 QtObject {
     id: theme
 
-    // Set from outside; every colour below cross-fades when it changes.
+    // Set from outside; every color below cross-fades when it changes.
     property bool dark: true
     property real lightness: dark ? 0 : 1
     Behavior on lightness { NumberAnimation { duration: 260; easing.type: Easing.InOutSine } }
@@ -77,7 +77,7 @@ QtObject {
 
     readonly property color white: "#ffffff"
     readonly property color black: "#000000"
-    // Accent-coloured text on the background
+    // Accent-colored text on the background
     readonly property color accentHi: mix(mix(accent, white, 0.24), mix(accent, black, 0.28), lightness)
     // Accent-tinted surface
     readonly property color accentSoft: mix(bg, accent, 0.2)
@@ -93,7 +93,7 @@ QtObject {
         const inverted = Math.max(0.07, 1.04 - c.hslLightness)
         return Qt.hsla(Math.max(0, c.hslHue), c.hslSaturation, coloured + (inverted - coloured) * neutral, 1)
     }
-    // A colour of the given hue (0..1) at the brightness all accents share.
+    // A color of the given hue (0..1) at the brightness all accents share.
     function accentForHue(hue) {
         let lo = 0.2, hi = 0.95
         for (let i = 0; i < 16; ++i) {

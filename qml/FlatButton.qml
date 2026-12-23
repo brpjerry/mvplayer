@@ -1,6 +1,6 @@
 import QtQuick
 
-// Flat text button; `primary` uses the accent colour.
+// Flat text button; `primary` uses the accent color.
 Item {
     id: root
 

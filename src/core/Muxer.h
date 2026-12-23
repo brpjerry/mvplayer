@@ -66,7 +66,7 @@ bool keepAudio(const QString &file, int libraryStream, int ytStream, const Track
 bool probe(const QString &file, Probe *out);
 
 struct StillCheck {
-    bool valid = false;     // false: the file could not be analysed
+    bool valid = false;     // false: the file could not be analyzed
     bool still = false;     // the picture is a still image (or a handful of them)
     double movingShare = 0; // share of sampled frame pairs with real change
     int samples = 0;
@@ -77,7 +77,7 @@ struct StillCheck {
 // on full-quality files where the codec supports it.
 StillCheck checkStill(const QString &file, bool keyframesOnly, const std::atomic<bool> *cancel);
 
-// True when the picture never changes. Unanalysable files count as moving.
+// True when the picture never changes. Unanalyzable files count as moving.
 bool isStaticVideo(const QString &file, const std::atomic<bool> *cancel);
 
 } // namespace Muxer

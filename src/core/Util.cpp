@@ -256,7 +256,7 @@ void waitFor(int ms, const std::atomic<bool> *cancel, QNetworkReply *reply)
 
 bool replaceFile(const QString &from, const QString &to)
 {
-    // Removing `to` first and renaming afterwards loses both files when the
+    // Removing `to` first and renaming afterward loses both files when the
     // machine goes down before the new data is written out (with laptop
     // power settings that can be a minute or two): the removal is on disk,
     // the new file's contents are not, and what remains is an empty file.
