@@ -158,19 +158,26 @@ ApplicationWindow {
     }
 
     // Another video under review that a candidate track of this one is a
-    // candidate of as well: its card comes into view.
+    // candidate of as well: its card comes into view, from the albums too
+    // when it was asked for in the bar of a video that plays on there. A
+    // grid narrowed to a tag or a search that leaves it out is widened first.
     function revealVideo(id) {
+        App.mode = "video"
         if (window.view !== "grid")
             showGrid()
+        const row = grid.reveal(id)
+        if (row >= 0)
+            return row
+        topBar.searchText = ""
+        sidebar.select("all", "")
         return grid.reveal(id)
     }
 
     // A track's music video, asked for from the music library: the video
     // library comes up on its card and it plays, as a click on the card
-    // would. A grid narrowed to a tag or a search that leaves it out is
-    // widened first. Asked for the track that plays from its file, the
-    // video takes over at the same moment of the song: the track fades
-    // out, and the video opens where the song is by then, on the video's
+    // would. Asked for the track that plays from its file, the video
+    // takes over at the same moment of the song: the track fades out,
+    // and the video opens where the song is by then, on the video's
     // timeline (App.videoPosition), and fades in (PlayerView.beginLoad).
     function playVideo(id) {
         // The track it was asked from, to come back to if the video fails.
@@ -178,14 +185,10 @@ ApplicationWindow {
                    ? { queue: player.queue, index: player.index, position: window.mpv.position } : null
         const at = from && !player.videoUp && player.current.videoId === id && window.mpv.active
                  ? () => App.videoPosition(id, window.mpv.livePosition()) : null
-        App.mode = "video"
+        // (The section before the mode, which revealVideo sets: a review
+        // queue left there would wake its panel, and that asks the judge.)
         showSection("library")
-        let row = revealVideo(id)
-        if (row < 0) {
-            topBar.searchText = ""
-            sidebar.select("all", "")
-            row = revealVideo(id)
-        }
+        const row = revealVideo(id)
         if (row >= 0) {
             player.playRow(row, at)
             player.fallback = from
@@ -673,13 +676,14 @@ ApplicationWindow {
 
         // The music file and YouTube page of the video under review, with the
         // arrows between its candidates: a panel in place of the control
-        // bar's popup while the review queue is on show.
+        // bar's popup while the review queue is on show. Not beside the
+        // albums: a video under review that plays on there has the popup.
         ReviewPanel {
             id: reviewPanel
             anchors.left: sidebar.right
             anchors.top: parent.top
             anchors.bottom: controlBar.top
-            active: App.videos.section === "review" && !window.fullscreen
+            active: App.mode === "video" && App.videos.section === "review" && !window.fullscreen
             playing: player.current
             onStepRequested: (delta) => controlBar.stepCandidate(delta)
             onReplaceRequested: (videoId) => replaceDialog.openFor(videoId)
@@ -1270,11 +1274,13 @@ ApplicationWindow {
                 selectedAlbums: albumGrid.selected.length, selectedVideos: grid.selected.length, selectedQueue: nowPlaying.selected.length,
                 videoMenu: grid.menuOpen, queueMenu: nowPlaying.menuOpen,
                 facet: App.videos.facetType, facetValue: App.videos.facetValue, section: App.videos.section,
+                sidebarSection: sidebar.shownSection, sidebarRows: sidebar.visibleItems.length, sidebarMenu: sidebar.menuOpen, // the list as it stands: whose values, how many
                 sortMode: App.videos.sortMode, sortDescending: App.videos.sortDescending,
                 orphanCount: App.orphanCount, reviewLabel: controlBar.reviewLabel, trackLength: controlBar.trackLength,
                 candidates: controlBar.candidates.length, candidate: controlBar.shown,
                 candidateTitle: controlBar.candidate ? controlBar.candidate.title : null,
                 elsewhere: controlBar.candidate ? controlBar.candidate.elsewhere.length : 0, nowTitle: controlBar.nowTitle,
+                sourcesOpen: controlBar.sourcesOpen, sourcesFile: controlBar.sourcesFile, // the control bar's popup, and the music file in it
                 panel: reviewPanel.active, panelWidth: reviewPanel.width, panelVideo: reviewPanel.videoId, panelPlaying: reviewPanel.isPlaying,
                 panelCandidates: reviewPanel.candidates.length, panelCandidate: reviewPanel.shown, panelTitle: reviewPanel.title,
                 panelFile: reviewPanel.file ? reviewPanel.file.path : null, panelYt: reviewPanel.ytTitle,

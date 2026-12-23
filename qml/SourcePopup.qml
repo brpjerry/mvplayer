@@ -5,7 +5,7 @@ import MvPlayer.Core
 // What the playing video stands for: the music file it was found for, with
 // every tag in that file, and the video's page on YouTube. Opens from the
 // now-playing corner of the control bar. (Under review the same is in the
-// review panel instead, beside the sidebar.)
+// review panel instead, beside the sidebar, while the queue is on show.)
 Popup {
     id: root
 
@@ -14,6 +14,7 @@ Popup {
     signal replaceRequested(var videoId)
 
     onVideoIdChanged: if (videoId < 0) close()
+    readonly property alias file: body.file
 
     width: 440
     // Tall enough for its content, up to most of the window; past that the

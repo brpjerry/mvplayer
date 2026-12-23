@@ -34,8 +34,11 @@ Rectangle {
     }
 
     // A right click on a row: its videos looked up again by today's rules
-    // (H), each kept, sent to review or replaced as they decide.
+    // (H), each kept, sent to review or replaced as they decide. Not in music
+    // mode: the rows count albums there, whose cards have a menu of their own.
     function askReimport(item, type, value, count) {
+        if (root.music)
+            return
         const p = item ? item.mapToItem(root, 0, item.height) : Qt.point(0, fixed.y + fixed.height)
         rowMenu.facetType = type
         rowMenu.facetValue = value
@@ -45,6 +48,7 @@ Rectangle {
         rowMenu.open()
     }
 
+    readonly property alias menuOpen: rowMenu.visible
     Popup {
         id: rowMenu
         property string facetType: "all"
@@ -119,11 +123,18 @@ Rectangle {
     // the change was looked for, so the swap (with the filter cleared and
     // the list scrolled to the top) never ran.
     property string shownKey
-    // Likewise the section of the grid whose values are listed.
+    // Likewise the section of the grid whose values are listed. The music
+    // library has no sections: its lists are the library's.
     property string shownSection
+    readonly property string currentSection: music ? "library" : App.videos.section
+    onCurrentSectionChanged: {
+        // (Not as the window is made: there is no list to swap yet.)
+        if (shownSection !== "" && currentSection !== shownSection)
+            swap.restart()
+    }
     Component.onCompleted: {
         shownKey = App.sidebarFacet
-        shownSection = App.mode === "music" ? "library" : App.videos.section
+        shownSection = currentSection
     }
     readonly property var facet: {
         const all = App.facets
@@ -156,13 +167,6 @@ Rectangle {
             Qt.callLater(() => { list.contentY = Math.max(0, Math.min(y, list.contentHeight - list.height)) })
         }
     }
-    Connections {
-        target: App.videos
-        function onSectionChanged() {
-            if ((App.mode === "music" ? "library" : App.videos.section) !== root.shownSection)
-                swap.restart()
-        }
-    }
     SequentialAnimation {
         id: swap
         NumberAnimation { target: listArea; property: "opacity"; to: 0; duration: 90 }
@@ -171,7 +175,7 @@ Rectangle {
                 if (root.shownKey !== App.sidebarFacet)
                     filter.clear()
                 root.shownKey = App.sidebarFacet
-                root.shownSection = App.mode === "music" ? "library" : App.videos.section
+                root.shownSection = root.currentSection
                 list.contentY = 0
             }
         }
@@ -246,7 +250,7 @@ Rectangle {
             count: root.music ? App.albumCount : App.videos.section === "review" ? App.reviewCount : App.videos.section === "orphans" ? App.orphanCount : App.videoCount
             selected: root.shownModel.facetType === "all"
             onClicked: root.select("all", "")
-            onRightClicked: if (!root.music) root.askReimport(allRow, "all", "", count)
+            onRightClicked: root.askReimport(allRow, "all", "", count)
         }
         SidebarItem {
             label: "Recently Added"

@@ -192,6 +192,9 @@ Item {
         // its confident answers carried out as verdicts, once confirmed (X4).
         readonly property bool adviceTools: !root.music && App.videos.section === "review" && App.judgeMode === "advice" && App.reviewCount > 0
         property var judgePlan: null // {accept, reject} while "Accept all" waits for a yes
+        // The question goes with the queue it is about: it stayed up over the
+        // albums, and over the library.
+        onAdviceToolsChanged: if (!adviceTools) judgePlan = null
 
         // Videos | Music
         ModePill {

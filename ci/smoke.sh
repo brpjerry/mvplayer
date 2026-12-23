@@ -1853,5 +1853,38 @@ if [[ -z "$EXE" ]]; then
     fi
     for _ in $(seq 1 100); do kill -0 "$UI_PID" 2>/dev/null || break; sleep 0.2; done # it quits itself
     kill "$UI_PID" 2>/dev/null || true
+
+    # The same album, now with videos: one of its first song, two whose
+    # tracks are gone, and a long queue under review for its second. Each
+    # list of album artists has a length of its own (see ci/mode-check.py).
+    echo "== between the video and the music library"
+    cp "$WORK/mv.mkv" "$WORK/mvlib-ui/v.mkv"
+    python3 - "$WORK/mvlib-ui/.mvplayer/library.db" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+first, second = (db.execute("SELECT id, recording FROM tracks WHERE title = ?", (t,)).fetchone() for t in ("First", "Second"))
+videos = [("own", "Sam"), ("gone1", "Olive"), ("gone2", "Omar")]
+videos += [(f"rev{i:02d}", ("Rae", "Ria", "Rob", "Ruth")[i % 4]) for i in range(40)]
+for name, artist in videos:
+    review = name.startswith("rev")
+    video = db.execute("INSERT INTO videos (yt_id, yt_title, title, artist, album_artist, path, duration, review) VALUES (?, ?, ?, ?, ?, ?, 60, ?)",
+                       (name, name, name, artist, artist, "v.mkv", review)).lastrowid
+    if review:
+        db.execute("INSERT INTO candidates (video_id, track_key) VALUES (?, ?)", (video, second[1] if second[1] > 0 else -second[0]))
+    if name == "own":
+        db.execute("UPDATE tracks SET state = 'done', video_id = ? WHERE id = ?", (video, first[0]))
+db.execute("UPDATE tracks SET state = 'review' WHERE id = ?", (second[0],))
+db.commit()
+PY
+    MVPLAYER_YTDLP="$EMPTY" MVPLAYER_NO_ACOUSTID=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+        "$BUILD/mvplayer" --music-dir "$WORK/lib-ui" --mv-dir "$WORK/mvlib-ui" --ipc "$WORK/mode.sock" --mute > "$WORK/mode.log" 2>&1 &
+    UI_PID=$!
+    if ! python3 "$(dirname "$0")/mode-check.py" "$WORK/mode.sock"; then
+        kill "$UI_PID" 2>/dev/null || true
+        cat "$WORK/mode.log"
+        exit 1
+    fi
+    for _ in $(seq 1 100); do kill -0 "$UI_PID" 2>/dev/null || break; sleep 0.2; done
+    kill "$UI_PID" 2>/dev/null || true
 fi
 echo "smoke ok"

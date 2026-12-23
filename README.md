@@ -430,7 +430,7 @@ options for one track are a card each from then on.
 Tracks without a video are simply looked up again. Re-import one video
 from the Re-import button in the music-file popup (the bottom bar's
 title; the review panel, for a video under review), every video under a
-sidebar entry from its right-click menu, or
+sidebar entry of the video library from its right-click menu, or
 the music files in a folder or one file from Settings. Headless:
 `--reimport <file or folder>` (repeatable), and `--reimport-before <time>`
 for every track with a video whose last lookup was before then (ISO 8601:
@@ -723,7 +723,8 @@ the words is tried against what the judge once saw.
   channel and the day it was published, with a link to it on YouTube. For a video under review the corner shows its
   candidate track on show, with arrows when it has several, and the
   music file and YouTube page are in the review panel beside the sidebar
-  instead (see above); the track's length is in the bar itself, beside the
+  instead (see above), or, while the music library is on show, in the popup
+  as for any other video; the track's length is in the bar itself, beside the
   artist: the seek bar has the video's, and a video much shorter than its
   track is a cut of the song.
 - The pill at the left of the top bar's tools switches between the two
