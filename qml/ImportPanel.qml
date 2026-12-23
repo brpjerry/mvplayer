@@ -39,6 +39,8 @@ Popup {
             if (root.countsKey() !== root.unmatchedKey)
                 root.refresh()
         }
+        // The next library's are others, even where they are as many.
+        function onLibraryClosing() { root.unmatchedKey = "" }
     }
 
     enter: Transition {

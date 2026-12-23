@@ -365,7 +365,20 @@ void AppController::readFolders()
 
 void AppController::openLibrary()
 {
+    if (m_manager) {
+        // What its threads said last is still on the way here, by the numbers
+        // of the old library: heard before they are another's.
+        m_manager->stop();
+        QCoreApplication::sendPostedEvents(this, QEvent::MetaCall);
+    }
     closeLibrary();
+    // (The end of what was under way there is no longer told.)
+    m_channelTicket = 0;
+    m_adviceLeft = 0;
+    emit adviceQueueChanged();
+    m_replaceVideoId = 0;
+    m_replaceStage.clear();
+    emit replaceChanged();
     m_sessionDone = 0;
     m_jobs->clear();
 
@@ -892,6 +905,7 @@ void AppController::setMvDir(const QString &dir)
     const QString d = QDir(dir).absolutePath();
     if (dir.isEmpty() || d == m_cfg.mvDir)
         return;
+    emit libraryClosing();
     m_cfg.mvDir = d;
     m_options.mvDir.clear();
     saveSettings();

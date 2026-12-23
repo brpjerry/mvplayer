@@ -66,6 +66,11 @@ Item {
 
     // The open menu's entry, as a click on it (tests).
     function pickMenu(key) { if (menu.opened) menu.pick(key) }
+    // Closes it, and the row it was opened for is let go.
+    function closeMenu() {
+        menu.row = -1
+        menu.close()
+    }
 
     // Brings an album's card into view; returns its row, or -1.
     function reveal(key) {

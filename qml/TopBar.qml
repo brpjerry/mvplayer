@@ -200,6 +200,10 @@ Item {
         // The question goes with the queue it is about: it stayed up over the
         // albums, and over the library.
         onAdviceToolsChanged: if (!adviceTools) judgePlan = null
+        Connections {
+            target: App
+            function onLibraryClosing() { tools.judgePlan = null }
+        }
 
         // Videos | Music
         ModePill {

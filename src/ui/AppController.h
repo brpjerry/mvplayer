@@ -516,6 +516,10 @@ public:
     void shutdown();
 
 signals:
+    // Another video library is about to be opened (setMvDir). Videos and
+    // tracks go by their numbers in one library's database, which are others
+    // in the next: whoever holds a number, or a row, lets it go now.
+    void libraryClosing();
     void awayFoldersChanged();
     void channelListsChanged();
     void channelJudged(qint64 videoId, bool accept, const QString &track, const QString &reason);

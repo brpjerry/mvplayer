@@ -904,10 +904,28 @@ ApplicationWindow {
         albumGrid.clearSelection()
         nowPlaying.clearSelection()
     }
-    // Another library is opened: its videos and tracks go by the same numbers.
+    // Another video library is about to be opened. Its videos and tracks go
+    // by the same numbers as this one's: the queue would name other songs,
+    // and an editor or a menu left open would act on them. (Any of them can
+    // be up: the desktop's folder dialog leaves the window free.) Another
+    // base directory, or a rescan, is still this library: playback goes on.
     Connections {
-        target: App.videos
-        function onModelReset() { window.clearSelections() }
+        target: App
+        function onLibraryClosing() {
+            player.stop()
+            window.clearSelections()
+            grid.closeMenu()
+            albumGrid.closeMenu()
+            nowPlaying.closeMenu()
+            sidebar.closeMenu()
+            // (What they are about goes first: they can be clicked until they have faded out.)
+            tagEditor.trackIds = []
+            tagEditor.close()
+            replaceDialog.videoId = -1
+            replaceDialog.close()
+            channelDialog.change = ({})
+            channelDialog.close()
+        }
     }
     readonly property bool anySelection: grid.selected.length > 0 || albumGrid.selected.length > 0 || nowPlaying.selected.length > 0
     ChannelDialog {
@@ -1266,6 +1284,7 @@ ApplicationWindow {
         case "add-music": App.addMusicDir(arg); return "ok" // ticks a folder (widening the base if it lies outside)
         case "remove-music": App.removeMusicDir(arg); return "ok" // unticks one
         case "base-dir": App.baseDir = arg; return "ok" // the base directory the folder tree shows
+        case "mv-dir": App.mvDir = arg; return "ok" // mv-dir <path>: the video library in this folder is opened, as from Settings
         // choose base|videos|folder|file|cookies|picture|welcome: the dialog of that button in Settings, the tag editor or the welcome page (folder, file: to re-import);
         // choosing <same>: "qt" while that is Qt's own dialog, else "no" (the desktop's is not the app's to see)
         case "choose":
@@ -1334,6 +1353,7 @@ ApplicationWindow {
                 scrubbing: playerView.scrubbing, scrubHold: playerView.scrubHold, resuming: playerView.resuming, playingNow: window.playingNow,
                 hwdec: mpv.hwdec, videoSize: mpv.videoSize.width + "x" + mpv.videoSize.height,
                 audioTrack: mpv.audioTrack, audioTracks: mpv.audioTracks.length, libraryHere: controlBar.libraryHere, librarySpans: controlBar.libSpans.length,
+                jobs: App.jobs.rowCount(), // the lookups listed in the import panel
                 busy: App.busy, scanning: App.scanning, status: App.statusText, counts: App.trackCounts,
                 untracked: App.untrackedCount, autoExpand: App.autoExpand, subtitleOutline: App.subtitleOutline, subtitleShadow: App.subtitleShadow,
                 subtitleLangs: App.subtitleLangs, subtitlesOn: App.subtitlesOn, hasSubtitles: window.mpv.hasSubtitles,
