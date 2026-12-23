@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QByteArray>
+#include <QDate>
+#include <QLocale>
 #include <QString>
 #include <QStringList>
 
@@ -61,6 +63,11 @@ QString sanitizeFileName(const QString &name, int maxLen = 120);
 QString foldText(const QString &s);
 
 QString formatDuration(double seconds);
+
+// A date in a few characters, the month by its name: "Feb 11, 2025" in
+// American English, "11 Feb 2025" in British, "2025年2月11日" in Japanese. Day,
+// month and year come in the order of the locale's own short format.
+QString shortDate(QDate date, const QLocale &locale = QLocale());
 
 // Calls `quit` on the main thread when the process is asked to stop (Ctrl+C,
 // session logout, `kill`), so running imports are cancelled and cleaned up

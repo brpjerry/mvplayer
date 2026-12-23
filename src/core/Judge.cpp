@@ -261,13 +261,13 @@ Judge::Answer Judge::ask(const QString &key, const QString &modelId, const QStri
     clock.start();
     for (int attempt = 0; attempt <= kRetries; ++attempt) {
         if (cancel && *cancel) {
-            a.error = QStringLiteral("cancelled");
+            a.error = QStringLiteral("canceled");
             return a;
         }
         if (attempt > 0) {
             const int delay = attempt == 1 ? 2000 : 5000;
             for (int waited = 0; waited < delay; waited += 100) {
-                if (cancel && *cancel) { a.error = QStringLiteral("cancelled"); return a; }
+                if (cancel && *cancel) { a.error = QStringLiteral("canceled"); return a; }
                 QThread::msleep(100);
             }
         }
@@ -341,7 +341,7 @@ Judge::Answer Judge::ask(const QString &key, const QString &modelId, const QStri
             networkError = reply->errorString();
         }
         if (cancel && *cancel) {
-            a.error = QStringLiteral("cancelled");
+            a.error = QStringLiteral("canceled");
             return a;
         }
         if (http == 0) {
@@ -476,7 +476,7 @@ Judge::Picture Judge::frames(const QString &file, double durationSec, const QStr
                                          QStringLiteral("-pix_fmt"), QStringLiteral("gray"), QStringLiteral("-f"), QStringLiteral("rawvideo"), grey},
                                         o);
         if (cancel && *cancel) {
-            p.error = QStringLiteral("cancelled");
+            p.error = QStringLiteral("canceled");
             return p;
         }
         QFile g(grey);

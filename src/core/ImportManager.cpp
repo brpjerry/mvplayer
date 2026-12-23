@@ -216,21 +216,22 @@ bool ownRecording(const AudioAlign::Result &r, const TrackInfo &track, const QSt
     return artistChannel && !shortCut(r) && sameRecordingAs(r, track, videoTitle, artistChannel);
 }
 
-// What a candidate that is not taken as the track's recording lacks.
+// What a candidate that is not taken as the track's recording lacks. It is
+// told after "the song by its fingerprints, but": what it lacks comes first,
+// and what speaks for it all the same is in parentheses.
 QString unconfirmedReason(const AudioAlign::Result &r, const TrackInfo &track, const QString &videoTitle, const QString &channel,
                           bool artistChannel)
 {
     const int share = qRound(100 * r.goodSec / qMax(1.0, std::min(r.trackSec, r.videoSec)));
+    const QString fits = QStringLiteral(" (%1% of the waveform is demonstrably the track's)").arg(share);
     if (audioReplaceable(r) && interrupted(r))
-        return QStringLiteral("%1% of it is demonstrably the track's waveform, but %2").arg(share).arg(interruptedReason(r));
+        return interruptedReason(r) + fits;
     if (audioReplaceable(r) && shortCut(r))
-        return QStringLiteral("%1% of it is demonstrably the track's waveform, but the video is a cut of the song: %2 s of %3 s")
-            .arg(share).arg(qRound(r.videoSec)).arg(qRound(r.trackSec));
+        return QStringLiteral("the video is a cut of the song: %1 s of %2 s").arg(qRound(r.videoSec)).arg(qRound(r.trackSec)) + fits;
     if (audioReplaceable(r) && !artistChannel)
-        return QStringLiteral("%1% of it is demonstrably the track's waveform, but “%2” is not known as the artist's channel")
-            .arg(share).arg(channel);
+        return QStringLiteral("“%1” is not known as the artist's channel").arg(channel) + fits;
     if (audioReplaceable(r))
-        return QStringLiteral("%1% of it is demonstrably the track's waveform, but track and video are marked as different versions").arg(share);
+        return QStringLiteral("track and video are marked as different versions") + fits;
     return QStringLiteral("only %1% of it is demonstrably the track's waveform (%2% needed)%3")
         .arg(share)
         .arg(qRound(100 * kOwnWaveform))
@@ -2147,7 +2148,7 @@ QString ImportManager::upgradeVideo(const VideoInfo &was, const ImportSettings &
     }
 
     if (!claimVideo(was.ytId))
-        return fail(QStringLiteral("cancelled"));
+        return fail(QStringLiteral("canceled"));
     const auto release = qScopeGuard([&] { releaseVideo(was.ytId); });
     // As it is now that nobody else works on it: a verdict taken back while
     // YouTube was asked has put it back under review.
@@ -2210,7 +2211,7 @@ QString ImportManager::upgradeVideo(const VideoInfo &was, const ImportSettings &
         }
     }
     if (m_cancel)
-        return fail(QStringLiteral("cancelled"));
+        return fail(QStringLiteral("canceled"));
     // Never trade the library's audio for YouTube's, however good.
     if (!plan.replaceAudio && (video.audioSource == QLatin1String("library")
                                || (source && cfg.replaceAudio && libraryIsBetter(*source, youtubeQuality(audioInfo))))) {
@@ -4110,9 +4111,9 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
                         }
                     }
                     if (!check.valid) {
-                        checked(c, QStringLiteral("error"), QStringLiteral("the track's video until now; its picture could not be analysed"), &ar);
+                        checked(c, QStringLiteral("error"), QStringLiteral("the track's video until now; its picture could not be analyzed"), &ar);
                         undecided = true;
-                        reasons << QStringLiteral("“%1”: could not analyse the picture").arg(c.title);
+                        reasons << QStringLiteral("“%1”: could not analyze the picture").arg(c.title);
                         continue;
                     }
                     if (check.still) {
@@ -4445,9 +4446,9 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
             const QJsonObject picture{{QStringLiteral("movingShare"), std::round(check.movingShare * 1000) / 1000},
                                       {QStringLiteral("framePairs"), qMax(0, check.samples - 1)}};
             if (!check.valid) {
-                checked(c, QStringLiteral("error"), QStringLiteral("its picture could not be analysed"), &ar);
+                checked(c, QStringLiteral("error"), QStringLiteral("its picture could not be analyzed"), &ar);
                 undecided = true;
-                reasons << QStringLiteral("“%1”: could not analyse the picture").arg(c.title);
+                reasons << QStringLiteral("“%1”: could not analyze the picture").arg(c.title);
                 QDir(dir).removeRecursively();
                 continue;
             }

@@ -129,7 +129,7 @@ outside them. `--lookup-album "<album artist>/<album>"` asks for an album.
 A track whose file is in the music library no more — the base directory
 was moved away from it, or the file deleted — is not forgotten: it is kept
 as absent, out of every count and never looked up. When the file is in the
-music library again, by the same path or recognised by its sound at
+music library again, by the same path or recognized by its sound at
 another, the track is back with its video and everything found out about
 it, without a search.
 
@@ -159,7 +159,7 @@ Where the uploader of a video provides subtitles in one of the languages set
 in Settings (by default the language of the desktop), they are fetched with
 the video and kept beside it as `<video>.<language>.srt`. Machine-made
 captions and translations are not fetched. Plain subtitles are shown in the
-player's own style; those that use YouTube's styling (colours, sizes,
+player's own style; those that use YouTube's styling (colors, sizes,
 positions) are converted to `.ass` and keep it. "Fetch for my videos" gets
 them for the videos already in the library; the button in the control bar
 switches them off. The outline and the drop shadow of plain subtitles are
@@ -194,7 +194,7 @@ outline, for every track without a video
    track's recording, found every way there is: by the recording id or ISRC
    its file carries, by its title and artist, and by its sound on AcoustID
    (the fingerprint the library made of the file, which finds the recording
-   where a romanised tag does not). An upload it links as that music video is
+   where a romanized tag does not). An upload it links as that music video is
    listened to first, whether or not the search returned it, and counts as
    on the artist's own channel: a label's upload of the artist's video can
    be taken outright, and a small channel is no reason against it. What it
@@ -238,7 +238,7 @@ outline, for every track without a video
    fingerprints find where the track sits, cross-correlation makes that
    sample-accurate, and a frame-by-frame comparison marks the parts of the
    video that are not on the record (intros, inserted scenes, outros).
-   An upload is often not the album master — quieter, re-equalised, of
+   An upload is often not the album master — quieter, re-equalized, of
    inverted polarity, a few milliseconds longer over the song — so the
    comparison is made in the mid band, by the size of the correlation, at an
    offset that is followed as it drifts. Where the two merely match poorly
@@ -539,7 +539,7 @@ choose it as the music video library in Settings.
 A track is known by how it sounds, not by its path or tags
 (`src/core/AudioPrint.cpp`): the scan keeps a Chromaprint fingerprint of every
 file. So a file keeps its video, and is not looked up again, when it is moved
-or renamed, retagged (a romanised title, another album artist), or replaced
+or renamed, retagged (a romanized title, another album artist), or replaced
 by a copy in another format — the music library on the other device can be an
 Opus conversion of the FLAC one the videos were imported from.
 
@@ -549,7 +549,7 @@ the tags of the best-quality file. An instrumental, a live take, another languag
 version or a short edit is a different recording with a lookup of its own.
 
 When a recording has no video and one of its files carries a title that has
-not been searched for — the original script in one place, romanised in
+not been searched for — the original script in one place, romanized in
 another — it is searched once more under that title.
 
 Fingerprinting costs about half a minute for 30 hours of FLAC on a laptop.
@@ -787,17 +787,17 @@ the words is tried against what the judge once saw.
   as the desktop's own volume keys do, and follows it when it is changed
   elsewhere; the app itself then plays at full level. Off, the bar is the
   app's own volume, as before.
-- Settings → Accent colour: a colour (presets or the hue strip) and the
-  **Auto** switch. Auto off, the colour is the interface's. Auto on, it
-  takes the colour from the playing video, or from the album's cover for a
-  track played from its file, and the chosen colour is the one while
+- Settings → Accent color: a color (presets or the hue strip) and the
+  **Auto** switch. Auto off, the color is the interface's. Auto on, it
+  takes the color from the playing video, or from the album's cover for a
+  track played from its file, and the chosen color is the one while
   nothing plays. Auto looks at one
   downscaled frame a second, blends it with the previous samples and fades
-  between colours, so cuts do not make the interface flicker. Black, white
-  and grey frames give a neutral accent (light grey to white on dark, dark
-  grey to black on light).
+  between colors, so cuts do not make the interface flicker. Black, white
+  and gray frames give a neutral accent (light gray to white on dark, dark
+  gray to black on light).
 - Settings has a tab for each of: the library (the base directory and its
-  folder tree, re-import and the untracked videos), appearance, playback (subtitles), import behaviour
+  folder tree, re-import and the untracked videos), appearance, playback (subtitles), import behavior
   (with YouTube Premium), the channels you allowed and denied, and the
   judge. Settings → Judge offers Claude API keys and ChatGPT account sign-in
   for advice on review cards or judging lookups, as described above.
@@ -837,7 +837,7 @@ the words is tried against what the judge once saw.
   media keys to other players.
 - On Windows the window's thumbnail on the taskbar (shown when the pointer
   rests on the app's taskbar button) has previous, play/pause and next
-  buttons while a video is loaded; previous and next are greyed out when
+  buttons while a video is loaded; previous and next are grayed out when
   there is nothing to step to. The buttons are drawn dark or white to suit
   a light or dark taskbar.
 
