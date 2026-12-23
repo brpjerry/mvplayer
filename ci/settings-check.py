@@ -89,7 +89,7 @@ def main():
         places = {}
         for tab in TABS:
             player("settings-tab " + tab)
-            places[tab], seen = player.places()
+            places[tab], _ = player.places()
         library = places["library"]
         check(size + ": the tabs are of different heights", len({p["height"] for p in places.values()}) > 1, [p["height"] for p in places.values()])
         check(size + ": the row of tabs is at one place in all of them", len({p["tabs"] for p in places.values()}) == 1, [p["tabs"] for p in places.values()])
@@ -109,9 +109,12 @@ def main():
         check(size + ": the folder is on show", row > 0, row)
         for step in ("opened", "closed"):
             check(size + ": the folder is there to be " + step, player("folder-expand " + near) == "ok")
-            grown = (lambda p: p["height"] > before["height"]) if step == "opened" and height == 900 else (lambda p: True)
-            after, seen = player.places(grown)
-            check(size + ": a folder " + step + ": the panel is as tall as it should be", grown(after), before["height"], after["height"])
+            # Taller with the folder's rows where the window has room for them,
+            # as tall as before otherwise.
+            grows = step == "opened" and height == 900
+            fits = lambda p: p["height"] > before["height"] + 1 if grows else abs(p["height"] - before["height"]) < 1
+            after, seen = player.places(fits)
+            check(size + ": a folder " + step + ": the panel is as tall as it should be", fits(after), before["height"], after["height"])
             check(size + ": a folder " + step + ": the row of tabs stayed", seen == {library["tabs"]}, seen)
             now = float(player("settings-folder " + near))
             check(size + ": a folder " + step + ": its row stayed", abs(now - row) < 1, row, now)
