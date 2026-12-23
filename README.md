@@ -868,6 +868,10 @@ the words is tried against what the judge once saw.
   can play, pause, skip, seek and change the volume, shuffle and repeat. The
   app shows up there only while a video is loaded, so when idle it leaves the
   media keys to other players.
+- On Windows the playing video is in the system's media controls: the media
+  keys work while another window has the focus, and the media flyout and the
+  lock screen show its title, artist, cover and position and can play, pause,
+  skip and seek. As on Linux, the app is there only while a video is loaded.
 - On Windows the window's thumbnail on the taskbar (shown when the pointer
   rests on the app's taskbar button) has previous, play/pause and next
   buttons while a video is loaded; previous and next are grayed out when
@@ -932,9 +936,9 @@ Platform-specific code is confined to:
 - `src/ui/IdleInhibitor.cpp`: keeping the screen awake (D-Bus on Linux,
   `SetThreadExecutionState` on Windows).
 - `src/ui/MediaSession.cpp`: the desktop's media controls, MPRIS on Linux
-  (`src/ui/Mpris.cpp`), the taskbar thumbnail's buttons on Windows
-  (`src/ui/TaskbarButtons.cpp`). Windows' media flyout and media keys would
-  need System Media Transport Controls.
+  (`src/ui/Mpris.cpp`); on Windows the System Media Transport Controls
+  (`src/ui/SystemMediaControls.cpp`) and the taskbar thumbnail's buttons
+  (`src/ui/TaskbarButtons.cpp`).
 - `src/ui/SystemTheme.cpp`: the desktop portal's dark/light preference, with
   Qt's own as the fallback.
 - `src/ui/PortalDialog.cpp`: the desktop's own dialogs for folders and files
