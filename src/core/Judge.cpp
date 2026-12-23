@@ -614,7 +614,7 @@ QJsonArray Judge::pickContent(const TrackInfo &t, const QVector<Upload> &results
                                                      .arg(trackLine(t), lines.join(QLatin1Char('\n')))}}};
 }
 
-QJsonArray Judge::verdictContent(const TrackInfo &t, const QVector<TrackInfo> &others, const QVector<Upload> &uploads)
+QJsonArray Judge::verdictContent(const TrackInfo &t, const QVector<TrackInfo> &others, const QVector<Upload> &uploads, QString *error)
 {
     QString head = QStringLiteral("Track: %1.").arg(trackLine(t));
     if (!others.isEmpty()) {
@@ -653,12 +653,15 @@ QJsonArray Judge::verdictContent(const TrackInfo &t, const QVector<TrackInfo> &o
         if (u.picture.valid) {
             for (const QString &frame : u.picture.frames) {
                 QFile f(frame);
-                if (!f.open(QIODevice::ReadOnly))
-                    continue;
+                const QByteArray jpeg = f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+                if (jpeg.isEmpty()) {
+                    *error = QStringLiteral("a frame of “%1” could not be read").arg(u.title);
+                    return {};
+                }
                 content.append(QJsonObject{{QStringLiteral("type"), QStringLiteral("image")},
                                            {QStringLiteral("source"), QJsonObject{{QStringLiteral("type"), QStringLiteral("base64")},
                                                                                   {QStringLiteral("media_type"), QStringLiteral("image/jpeg")},
-                                                                                  {QStringLiteral("data"), QString::fromLatin1(f.readAll().toBase64())}}}});
+                                                                                  {QStringLiteral("data"), QString::fromLatin1(jpeg.toBase64())}}}});
             }
         }
     }

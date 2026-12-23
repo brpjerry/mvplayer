@@ -24,6 +24,7 @@
 #include <QJsonDocument>
 #include <QDirIterator>
 #include <QFile>
+#include <QTemporaryDir>
 #include <QThread>
 
 #include <filesystem>
@@ -1364,16 +1365,29 @@ void ImportManager::adviceJob(qint64 videoId, qint64 trackId, bool again, const 
         u.audio = QStringLiteral("not measured (%1)").arg(error);
     if (m_cancel)
         return;
-    const QString work = QDir(dataDir(cfg.mvDir)).filePath(QStringLiteral("tmp/advice-%1").arg(videoId));
-    u.picture = Judge::frames(video->path, video->duration, work, &m_cancel);
+    // A folder of its own for each question: several about one video may be
+    // under way at once. It goes when the job is done, however that ends.
+    const QString tmp = QDir(dataDir(cfg.mvDir)).filePath(QStringLiteral("tmp"));
+    QDir().mkpath(tmp);
+    QTemporaryDir work(QDir(tmp).filePath(QStringLiteral("advice-%1-XXXXXX").arg(videoId)));
+    if (work.isValid())
+        u.picture = Judge::frames(video->path, video->duration, work.path(), &m_cancel);
+    else
+        u.picture.error = work.errorString();
+    if (m_cancel)
+        return;
     QVector<TrackInfo> others;
     for (const Database::Candidate &c : m_db->candidates(videoId)) {
         if (Database::trackKey(c.track) != key)
             others.append(c.track);
     }
-    const Judge::Answer a = Judge::ask(apiKey, model, QString::fromUtf8(JudgeWords::kVerdictWords), Judge::verdictContent(*track, others, {u}),
-                                       QString::fromUtf8(JudgeWords::kVerdictSchema), 4000, cacheDir(cfg.mvDir), &m_cancel, cfg.judgeProvider, cfg.chatGptAuthFile, cfg.chatGptAccount);
-    QDir(work).removeRecursively();
+    Judge::Answer a;
+    a.provider = cfg.judgeProvider;
+    a.model = model;
+    const QJsonArray content = Judge::verdictContent(*track, others, {u}, &a.error);
+    if (a.error.isEmpty())
+        a = Judge::ask(apiKey, model, QString::fromUtf8(JudgeWords::kVerdictWords), content,
+                       QString::fromUtf8(JudgeWords::kVerdictSchema), 4000, cacheDir(cfg.mvDir), &m_cancel, cfg.judgeProvider, cfg.chatGptAuthFile, cfg.chatGptAccount);
     if (m_cancel)
         return;
     appendLog({{QStringLiteral("event"), QStringLiteral("judge")}, {QStringLiteral("question"), QStringLiteral("advice")},
@@ -4384,7 +4398,11 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
                 }
             }
         }
-        const Judge::Answer v = Judge::ask(judgeKey, judgeModel, QString::fromUtf8(JudgeWords::kVerdictWords), Judge::verdictContent(track, others, uploads),
+        QString unreadable;
+        const QJsonArray content = Judge::verdictContent(track, others, uploads, &unreadable);
+        if (!unreadable.isEmpty())
+            return judgePause(unreadable);
+        const Judge::Answer v = Judge::ask(judgeKey, judgeModel, QString::fromUtf8(JudgeWords::kVerdictWords), content,
                                            QString::fromUtf8(JudgeWords::kVerdictSchema), 4000, cacheDir(cfg.mvDir), &m_cancel, cfg.judgeProvider, cfg.chatGptAuthFile, cfg.chatGptAccount);
         if (m_cancel)
             return cleanup();
