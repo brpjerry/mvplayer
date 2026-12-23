@@ -328,6 +328,11 @@ fits outright, and then waits for you:
   were. What a verdict deletes is only set aside in `.mvplayer/undo` for that
   long. Channel verdicts are not undone this way (unlist the channel in
   Settings), and the headless importer's verdicts are final.
+- A verdict, an Undo or a deletion that cannot be saved in the library (the
+  disk is full, another program has the library locked) is not carried out:
+  the queue and the files stay as they were, the import button in the top bar
+  says "Library not saved" and its panel why, and you can try it again.
+  Headless, the run ends with an error.
 - Rest the pointer on ✓ or ✗ for a second and a second button comes up under
   it, for the upload's channel as a whole. They are offered where the
   channel is not an artist's channel already.

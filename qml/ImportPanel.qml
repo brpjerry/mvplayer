@@ -154,6 +154,42 @@ Popup {
                 }
             }
 
+            // A change that could not be saved
+            Item {
+                width: parent.width
+                height: App.saveProblem.length > 0 ? unsavedBox.height + 14 : 0
+                visible: App.saveProblem.length > 0
+                Rectangle {
+                    id: unsavedBox
+                    x: 14
+                    y: 12
+                    width: parent.width - 28
+                    height: unsavedText.implicitHeight + 46
+                    radius: Theme.radiusSmall
+                    color: Theme.hover
+                    Text {
+                        id: unsavedText
+                        x: 12
+                        y: 10
+                        width: parent.width - 24
+                        wrapMode: Text.WordWrap
+                        lineHeight: 1.25
+                        color: Theme.textDim
+                        font.pixelSize: 12
+                        text: App.saveProblem
+                    }
+                    FlatButton {
+                        anchors.right: parent.right
+                        anchors.rightMargin: 8
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 6
+                        implicitHeight: 26
+                        text: "OK"
+                        onClicked: App.dismissSaveProblem()
+                    }
+                }
+            }
+
             // Paused by the circuit breaker
             Item {
                 width: parent.width

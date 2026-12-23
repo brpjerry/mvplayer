@@ -2157,6 +2157,33 @@ PY
     quits "$UI_PID" "$WORK/orphans.log"
 fi
 
+# Two videos turned down in one run, where the library cannot save the first
+# of the two verdicts: that video stays, the other goes, and the run ends with
+# an error although it could save what came after.
+# Bugs caught: 0, False positives: 0
+echo "== a verdict that is not saved, and one that is"
+mkdir -p "$WORK/lib-unsaved" "$WORK/mvlib-unsaved/V"
+cp "$WORK/track.flac" "$WORK/lib-unsaved/here.flac"
+MVPLAYER_YTDLP="$EMPTY" MVPLAYER_NO_ACOUSTID=1 timeout 120 "$BUILD/mvplayer-import" --music-dir "$WORK/lib-unsaved" --mv-dir "$WORK/mvlib-unsaved" >/dev/null 2>&1
+for t in kept gone; do cp "$WORK/mv.mkv" "$WORK/mvlib-unsaved/V/$t.mkv"; done
+python3 - "$WORK/mvlib-unsaved/.mvplayer/library.db" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+for t in ("kept", "gone"):
+    video = db.execute("INSERT INTO videos (yt_id, yt_title, title, artist, path, duration, review) VALUES (?, ?, ?, 'Olive', ?, 60, 1)",
+                       (t, t, t, "V/%s.mkv" % t)).lastrowid
+    db.execute("INSERT INTO candidates (video_id, track_key) SELECT ?, recording FROM tracks", (video,))
+db.execute("UPDATE tracks SET state = 'review'")
+db.execute("CREATE TRIGGER full BEFORE DELETE ON videos WHEN OLD.yt_id = 'kept' BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END")
+db.commit()
+PY
+OUT=$(MVPLAYER_YTDLP="$EMPTY" MVPLAYER_NO_ACOUSTID=1 fails 1 timeout 120 "$BUILD/mvplayer-import" --music-dir "$WORK/lib-unsaved" --mv-dir "$WORK/mvlib-unsaved" \
+    --reject kept --reject gone)
+echo "$OUT" | grep -E "^error:|^\[review\]|^done:"
+[[ "$OUT" == *"error: the library could not be saved (database or disk is full)"* ]]
+[[ -e "$WORK/mvlib-unsaved/V/kept.mkv" ]]
+[[ ! -e "$WORK/mvlib-unsaved/V/gone.mkv" ]]
+
 # The desktop's own dialogs for folders and files, asked for over D-Bus of a
 # stand-in for the desktop (see ci/portal-check.py). Left out where the D-Bus
 # tools or Python's dbus and gi modules are missing.

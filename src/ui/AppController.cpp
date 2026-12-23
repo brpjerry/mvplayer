@@ -1883,6 +1883,19 @@ QString AppController::pauseKind() const
     return m_cfg.accountOnBotCheck ? QString() : QStringLiteral("signin");
 }
 
+QString AppController::saveProblem() const
+{
+    const QString why = m_db ? m_db->saveError() : QString();
+    return why.isEmpty() ? why : tr("The library could not be saved (%1), so the last change was not made. Try it again once that is solved.").arg(why);
+}
+
+void AppController::dismissSaveProblem()
+{
+    if (m_db)
+        m_db->clearSaveError();
+    emit activityChanged();
+}
+
 void AppController::resumeImport()
 {
     if (m_manager)

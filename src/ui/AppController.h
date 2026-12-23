@@ -187,6 +187,10 @@ class AppController : public QObject
     // can give it if the user agrees) or "cookies" (it asks for one, and
     // there is no account whose cookies work).
     Q_PROPERTY(QString pauseKind READ pauseKind NOTIFY activityChanged)
+    // The last change (a verdict, Undo, an orphan deleted) that could not be
+    // saved in the library, and so was not made: what to tell the user.
+    // Empty once one is saved, or the user has taken note of it.
+    Q_PROPERTY(QString saveProblem READ saveProblem NOTIFY activityChanged)
 
     // The accent colour, such as "#ff7a6b": the interface's colour, or,
     // with autoAccent on, its colour while nothing plays (what plays
@@ -436,6 +440,8 @@ public:
     QString pauseReason() const;
     QString pauseKind() const;
     Q_INVOKABLE void resumeImport();
+    QString saveProblem() const;
+    Q_INVOKABLE void dismissSaveProblem();
 
     QString accent() const { return m_accent; }
     void setAccent(const QString &accent);

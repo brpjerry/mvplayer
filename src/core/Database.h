@@ -3,6 +3,7 @@
 #include "core/Types.h"
 
 #include <QHash>
+#include <QMutex>
 #include <QSet>
 #include <QSqlDatabase>
 #include <QSqlRecord>
@@ -63,7 +64,10 @@ public:
     };
     static qint64 trackKey(const TrackInfo &t) { return t.recording > 0 ? t.recording : -t.id; }
     // Several writes of the calling thread as one: nothing another thread
-    // writes comes between them.
+    // writes comes between them, and the library has all of them or none.
+    // One statement that fails is the end of it: those after it are not
+    // carried out, and commit() is false. What was not committed is undone.
+    // (One at a time, and the thread uses no other library meanwhile.)
     class Transaction
     {
     public:
@@ -71,11 +75,23 @@ public:
         ~Transaction();
         Transaction(const Transaction &) = delete;
         Transaction &operator=(const Transaction &) = delete;
+        bool failed() const { return !m_error.isEmpty(); } // already: also where it could not begin
+        bool commit(); // whether the library has it
 
     private:
+        void end(bool save);
+
         Database *m_db;
-        bool m_open = false;
+        bool m_began = false, m_ended = false;
+        QString m_error;
     };
+    // Why the last such change was not saved; empty where it was, and once
+    // that has been taken note of.
+    QString saveError() const;
+    void clearSaveError();
+    // Why the first of them was not, whatever has been saved since: for a
+    // run that ends with a verdict on all of it.
+    QString firstSaveError() const;
     void addCandidate(qint64 videoId, const TrackInfo &track, int stream, double fit, const QString &audioDetail,
                       const QVector<AudioSpan> &spans = {});
     void removeCandidate(qint64 videoId, const TrackInfo &track);
@@ -140,7 +156,8 @@ public:
     void setFingerprint(qint64 trackId, const QByteArray &packed, qint64 fileSize);
     qint64 newRecording();
     // The two at once, for tracks can be restored from another thread: the
-    // track gets a recording of its own, which it has now.
+    // track gets a recording of its own, which it has now. 0: not saved, it
+    // has none.
     qint64 giveNewRecording(qint64 trackId);
     void resetTracks(const QStringList &fromStates);
     // Makes failed / not-found tracks pending again once their last attempt
@@ -283,7 +300,7 @@ public:
     bool videoRejectedFor(const TrackInfo &track, const QString &ytId);
     // ...until the verdict is taken back.
     void unrejectVideoFor(const TrackInfo &track, const QString &ytId);
-    void removeVideo(qint64 id);
+    bool removeVideo(qint64 id); // false when it could not
     // Unless a track has it, by this very moment: whether it is gone.
     bool removeVideoWithoutTracks(qint64 id);
 
@@ -324,4 +341,6 @@ private:
 
     QString m_file;
     QString m_mvDir;
+    mutable QMutex m_saveMutex;
+    QString m_saveError, m_firstSaveError; // (guarded by m_saveMutex)
 };

@@ -1,6 +1,8 @@
 #include "core/Database.h"
 
 #include <QtTest>
+#include <QSqlDatabase>
+#include <QSqlQuery>
 #include <QTemporaryDir>
 
 #include <memory>
@@ -195,6 +197,77 @@ private slots:
         QCOMPARE(videoTimeOfTrack({}, 2.5, 30.0), 32.5);
         QCOMPARE(videoTimeOfTrack({}, 0, 30.0), 30.0);
         QCOMPARE(videoTimeOfTrack({{0.0, 50.0, -4.0}}, 0, 1.0), 0.0); // the video opens 4s into the song
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // Several writes as one: where one of them fails, or their saving, or
+    // another program has the library, none of them is there afterward, those
+    // that came after the failure included. The next change is saved again,
+    // and the library is left to others.
+    void changeThatIsNotSaved_data()
+    {
+        QTest::addColumn<QStringList>("fault");
+        QTest::addColumn<bool>("locked");
+        const QString onBad = QStringLiteral("CREATE TRIGGER fault BEFORE INSERT ON rejected_videos WHEN NEW.yt_id = 'bad' BEGIN %1; END");
+        QTest::newRow("a write fails") << QStringList{onBad.arg(QStringLiteral("SELECT RAISE(ABORT, 'no')"))} << false;
+        // (As it may on a full disk: what comes next would be on its own.)
+        QTest::newRow("a write fails and ends the transaction") << QStringList{onBad.arg(QStringLiteral("SELECT RAISE(ROLLBACK, 'no')"))} << false;
+        QTest::newRow("they cannot be saved")
+            << QStringList{QStringLiteral("CREATE TABLE nowhere (id INTEGER PRIMARY KEY)"),
+                           QStringLiteral("CREATE TABLE unsaved (id INTEGER REFERENCES nowhere(id) DEFERRABLE INITIALLY DEFERRED)"),
+                           onBad.arg(QStringLiteral("INSERT INTO unsaved VALUES (1)"))} << false;
+        QTest::newRow("the library is locked") << QStringList() << true;
+    }
+    void changeThatIsNotSaved()
+    {
+        QFETCH(QStringList, fault);
+        QFETCH(bool, locked);
+        TrackInfo track;
+        track.id = 1000;
+        const auto has = [&](const char *ytId) { return m_db->videoRejectedFor(track, QString::fromLatin1(ytId)); };
+        const auto change = [&](const QStringList &ytIds) {
+            Database::Transaction atOnce(m_db.get());
+            for (const QString &ytId : ytIds)
+                m_db->rejectVideoFor(track, ytId);
+            return atOnce.commit();
+        };
+        // (Not the quarter of a minute it waits for its turn.)
+        QVERIFY(!has("before"));
+        for (const QString &name : QSqlDatabase::connectionNames()) {
+            const QSqlDatabase ours = QSqlDatabase::database(name, false);
+            if (ours.databaseName() == m_db->file())
+                QVERIFY(QSqlQuery(ours).exec(QStringLiteral("PRAGMA busy_timeout = 50")));
+        }
+        {
+            QSqlDatabase other = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("other"));
+            other.setDatabaseName(m_db->file());
+            other.setConnectOptions(QStringLiteral("QSQLITE_BUSY_TIMEOUT=50"));
+            QVERIFY(other.open());
+            QSqlQuery q(other);
+            for (const QString &sql : std::as_const(fault))
+                QVERIFY(q.exec(sql));
+            QVERIFY(!locked || q.exec(QStringLiteral("BEGIN IMMEDIATE")));
+
+            QVERIFY(!change({QStringLiteral("one"), QStringLiteral("bad"), QStringLiteral("two")}));
+            QVERIFY(!has("one") && !has("bad") && !has("two"));
+            QVERIFY(!m_db->saveError().isEmpty());
+            QCOMPARE(m_db->giveNewRecording(m_ids.value(QStringLiteral("A/Help/01.flac"))) > 0, !locked);
+            QCOMPARE(m_db->saveError().isEmpty(), !locked);
+
+            QVERIFY(!locked || q.exec(QStringLiteral("ROLLBACK")));
+            QVERIFY(change({QStringLiteral("one"), QStringLiteral("two")}));
+            QVERIFY(has("one") && has("two") && m_db->saveError().isEmpty());
+            {
+                Database::Transaction givenUp(m_db.get());
+                m_db->rejectVideoFor(track, QStringLiteral("three"));
+            }
+            QVERIFY(!has("three") && m_db->saveError().isEmpty());
+            QVERIFY(!m_db->firstSaveError().isEmpty());
+            QVERIFY(q.exec(QStringLiteral("DELETE FROM rejected_videos")));
+            QVERIFY(q.exec(QStringLiteral("DROP TRIGGER IF EXISTS fault")));
+            QVERIFY(q.exec(QStringLiteral("DROP TABLE IF EXISTS unsaved")) && q.exec(QStringLiteral("DROP TABLE IF EXISTS nowhere")));
+        }
+        QSqlDatabase::removeDatabase(QStringLiteral("other"));
     }
 };
 
