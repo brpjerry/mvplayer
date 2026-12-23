@@ -200,6 +200,43 @@ private slots:
     }
 
     // Bugs caught: 0, False positives: 0
+    // A library from before it was kept which videos the user gave to their
+    // tracks: the accepted ones count as given, and nothing else does. What
+    // is given or not from then on is not looked at again.
+    void acceptedVideosFromBeforeAreGiven()
+    {
+        const auto add = [this](const QString &ytId, bool vouched) {
+            VideoInfo v;
+            v.ytId = ytId;
+            v.path = QStringLiteral("A/%1.mkv").arg(ytId);
+            v.vouched = vouched;
+            return m_db->insertVideo(v);
+        };
+        const qint64 accepted = add(QStringLiteral("accepted"), true), found = add(QStringLiteral("found"), false);
+        QVERIFY(accepted > 0 && found > 0);
+        {
+            QSqlDatabase other = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("before"));
+            other.setDatabaseName(m_db->file());
+            QVERIFY(other.open() && QSqlQuery(other).exec(QStringLiteral("ALTER TABLE videos DROP COLUMN given")));
+            // (The first opening fails halfway, as on a full disk; the next does it all.)
+            QVERIFY(QSqlQuery(other).exec(QStringLiteral("CREATE TRIGGER fault BEFORE UPDATE ON videos BEGIN SELECT RAISE(ABORT, 'no'); END")));
+            QVERIFY(!m_db->init(nullptr));
+            QVERIFY(QSqlQuery(other).exec(QStringLiteral("DROP TRIGGER fault")));
+        }
+        QSqlDatabase::removeDatabase(QStringLiteral("before"));
+
+        QString error;
+        QVERIFY2(m_db->init(&error), qPrintable(error));
+        QVERIFY(m_db->video(accepted)->given && !m_db->video(found)->given);
+
+        VideoInfo taken = *m_db->video(accepted); // (by another track)
+        taken.given = false;
+        m_db->updateVideoMedia(taken);
+        QVERIFY2(m_db->init(&error), qPrintable(error));
+        QVERIFY(m_db->video(accepted)->vouched && !m_db->video(accepted)->given);
+    }
+
+    // Bugs caught: 0, False positives: 0
     // Several writes as one: where one of them fails, or their saving, or
     // another program has the library, none of them is there afterward, those
     // that came after the failure included. The next change is saved again,

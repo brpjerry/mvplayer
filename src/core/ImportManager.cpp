@@ -261,6 +261,20 @@ bool ownRecording(const AudioAlign::Result &r, const TrackInfo &track, const QSt
     return artistChannel && !shortCut(r) && sameRecordingAs(r, track, videoTitle, artistChannel);
 }
 
+// D4.8: a video the user gave to its track is another's only where that one
+// is clearly the better fit, not by however little as otherwise (D4.6). Two
+// masters of one recording can stand within a point of each other; the length
+// may be off by the silence at an end.
+constexpr double kClearlyCloser = 0.10;
+constexpr double kAsNear = 2;
+
+bool clearlyBetter(const AudioAlign::Result &r, const AudioAlign::Result &theirs, const TrackInfo &track, const QString &videoTitle, bool artistChannel)
+{
+    const auto off = [](const AudioAlign::Result &a) { return std::abs(a.trackSec - a.videoSec); };
+    return r.likeness >= theirs.likeness + kClearlyCloser && off(r) <= off(theirs) + kAsNear
+        && audioReplaceable(r) && Matcher::sameVersion(track, videoTitle, artistChannel);
+}
+
 // What a candidate that is not taken as the track's recording lacks. It is
 // told after "the song by its fingerprints, but": what it lacks comes first,
 // and what speaks for it all the same is in parentheses.
@@ -1445,6 +1459,7 @@ void ImportManager::approveJob(qint64 videoId, qint64 trackId, const ImportSetti
     // that a re-import does not ask again whose channel it is on. (Accepted
     // because its channel was allowed, the list is what says so.)
     v->vouched = !byChannel;
+    v->given = !byChannel && !byJudge;
     const QString how = byChannel ? QStringLiteral("“%1”, on a channel you allowed").arg(v->ytTitle)
                                   : QStringLiteral("you accepted “%1”").arg(v->ytTitle);
     QJsonArray others;
@@ -3096,7 +3111,7 @@ void ImportManager::replaceWithJob(const VideoInfo &video, const TrackInfo &trac
                 return;
             report(own ? QStringLiteral("Muxing library audio") : QStringLiteral("Muxing"), -1, there->ytTitle);
             VideoInfo chosen = *there;
-            chosen.vouched = true; // the choice is a verdict (J3)
+            chosen.vouched = chosen.given = true; // the choice is a verdict (J3)
             const auto release = [&] {
                 if (there->review)
                     releaseCandidates(there->id, candidates, &track, QStringLiteral("you chose “%1” for “%2” [%3]").arg(there->ytTitle, track.title, track.album));
@@ -3235,7 +3250,7 @@ void ImportManager::replaceWithJob(const VideoInfo &video, const TrackInfo &trac
     v.audioSource = plan.replaceAudio ? QStringLiteral("library") : QStringLiteral("youtube");
     v.ytStream = plan.replaceAudio ? 1 : 0;
     v.audioDetail = audioDetail;
-    v.vouched = true; // the choice is a verdict (J3)
+    v.vouched = v.given = true; // the choice is a verdict (J3)
     v.reviewStart = span.start;
     v.reviewEnd = span.end;
     v.spans = span.spans;
@@ -4565,28 +4580,38 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
                 else if (betterSource(o, *it))
                     *it = o;
             }
-            double theirFit = -1;
+            AudioAlign::Result theirs; // of the closest of them
+            theirs.likeness = -1;
             QString theirTitle = existing->title;
             for (const TrackInfo &o : std::as_const(holders)) {
                 std::vector<int16_t> oPcm;
                 QString oError;
-                // A track that cannot be read keeps what it has.
-                const double fit = AudioAlign::decodeMono(o.path, &oPcm, &m_cancel, &oError) ? AudioAlign::align(oPcm, pcm).likeness : 1.0;
+                AudioAlign::Result fit;
+                if (AudioAlign::decodeMono(o.path, &oPcm, &m_cancel, &oError))
+                    fit = AudioAlign::align(oPcm, pcm);
+                else
+                    fit.likeness = 1.0; // a track that cannot be read keeps what it has
                 if (m_cancel)
                     return cleanup();
-                if (fit > theirFit) {
-                    theirFit = fit;
+                if (fit.likeness > theirs.likeness) {
+                    theirs = fit;
                     theirTitle = o.title;
                 }
             }
+            const double theirFit = theirs.likeness;
             // Not a video its length rules out for this track, nor a cut of the song.
             QString unfit = Matcher::lengthMismatch(track, existing->duration);
             if (unfit.isEmpty() && shortCut(ar))
                 unfit = QStringLiteral("the video is a cut of the song: %1 s of %2 s").arg(qRound(ar.videoSec)).arg(qRound(ar.trackSec));
             // One that no track in the music folders has is this track's on
             // the terms of an upload just found (D1.13, D1.14).
-            const bool takes = unfit.isEmpty() && (holders.isEmpty() ? recording : ar.likeness > theirFit);
+            // One the user gave to its track is that track's unless this one
+            // is clearly the better fit (D4.8).
+            const bool closer = ar.likeness > theirFit;
+            const bool stays = closer && existing->given && !holders.isEmpty() && !clearlyBetter(ar, theirs, track, existing->ytTitle, vouchedExisting);
+            const bool takes = unfit.isEmpty() && (holders.isEmpty() ? recording : closer && !stays);
             if (takes) {
+                existing->given = false; // (not to this one)
                 // The video plays this track's audio where it is the better
                 // one and demonstrably the recording; otherwise YouTube's.
                 // It is listed under the track that has it.
@@ -4652,11 +4677,13 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
             }
             checked(c, QStringLiteral("has-its-track"),
                     !unfit.isEmpty() ? QStringLiteral("already in the library as the video of “%1”, and not one for this track: %2").arg(theirTitle, unfit)
+                    : stays ? QStringLiteral("already in the library as the video of “%1”, which you gave it to: this track is the closer fit to the upload, but not clearly the better one: %2% against its %3%")
+                          .arg(theirTitle, QString::number(100 * ar.likeness, 'f', 1), QString::number(100 * theirFit, 'f', 1))
                     : QStringLiteral("already in the library as the video of “%1”, which is the closer fit to the upload: %2% against this track's %3%")
-                          .arg(theirTitle).arg(100 * theirFit, 0, 'f', 1).arg(100 * ar.likeness, 0, 'f', 1),
+                          .arg(theirTitle, QString::number(100 * theirFit, 'f', 1), QString::number(100 * ar.likeness, 'f', 1)),
                     &ar, {{QStringLiteral("fit"), std::round(ar.likeness * 1000) / 1000},
                           {QStringLiteral("holderFit"), std::round(theirFit * 1000) / 1000}});
-            reasons << QStringLiteral("“%1” is the video of “%2”").arg(c.title, theirTitle);
+            reasons << (stays ? QStringLiteral("“%1” is the video you gave to “%2”") : QStringLiteral("“%1” is the video of “%2”")).arg(c.title, theirTitle);
             continue;
         }
 

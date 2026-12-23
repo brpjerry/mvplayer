@@ -1013,6 +1013,96 @@ private slots:
     }
 
     // Bugs caught: 0, False positives: 0
+    // Beta has the video of a song that Alpha is as well, and Alpha, the
+    // closer fit to it, is looked up. Where the user gave the video to Beta,
+    // it stays there and Alpha has none, unless Alpha is clearly the better
+    // fit: by its audio, its length and its version (D4.8), and goes on to
+    // the next upload. Where an import gave it to Beta, Alpha takes it by
+    // however little (D4.6).
+    void givenVideoStaysWithItsTrack_data()
+    {
+        QTest::addColumn<QString>("how");   // Beta came to have it
+        QTest::addColumn<bool>("clearly");  // Beta is the song with another over it, not only a few seconds longer
+        QTest::addColumn<bool>("recording"); // Alpha is the video's, not the song with another in its place for two seconds in five
+        QTest::addColumn<int>("seconds");   // Alpha's, of a video of 40
+        QTest::addColumn<QString>("title"); // the upload's
+        QTest::addColumn<bool>("more");     // there is another upload of Alpha's song
+        QTest::addColumn<bool>("stays");
+        const QString plain = QStringLiteral("Ann - Alpha"), piano = QStringLiteral("Ann - Alpha (Piano Ver.)");
+        QTest::newRow("chosen with Replace") << QStringLiteral("replace") << false << true << 40 << plain << false << true;
+        QTest::newRow("chosen, and there is another") << QStringLiteral("replace") << false << true << 40 << plain << true << true;
+        QTest::newRow("accepted in review") << QStringLiteral("accept") << false << true << 40 << plain << false << true;
+        QTest::newRow("found by an import") << QStringLiteral("import") << false << true << 40 << plain << false << false;
+        QTest::newRow("chosen, and clearly closer") << QStringLiteral("replace") << true << true << 40 << plain << false << false;
+        QTest::newRow("chosen, and not the recording") << QStringLiteral("replace") << true << false << 40 << plain << false << true;
+        QTest::newRow("chosen, and of another length") << QStringLiteral("replace") << true << true << 44 << plain << false << true;
+        QTest::newRow("chosen, and another version") << QStringLiteral("replace") << true << true << 40 << piano << false << true;
+    }
+    void givenVideoStaysWithItsTrack()
+    {
+        QFETCH(QString, how);
+        QFETCH(bool, clearly);
+        QFETCH(bool, recording);
+        QFETCH(int, seconds);
+        QFETCH(QString, title);
+        QFETCH(bool, more);
+        QFETCH(bool, stays);
+        qputenv("MVPLAYER_NO_MUSICBRAINZ", "1");
+        qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
+        const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_NO_MUSICBRAINZ"); qunsetenv("MVPLAYER_MIN_TRACK_SECS"); });
+        Library lib;
+        const FakeSite site(lib.tmp.filePath(QStringLiteral("site")));
+        QVector<FakeSite::Upload> uploads{{QStringLiteral("shared"), QStringLiteral("Ann - Alpha"), QStringLiteral("Ann"), true}};
+        if (more) {
+            QVERIFY(site.offer({QStringLiteral("next")}, 392));
+            uploads << FakeSite::Upload{QStringLiteral("next"), QStringLiteral("Ann - Alpha"), QStringLiteral("Ann"), true};
+        }
+        QVERIFY(site.list(uploads));
+        const QString alpha = lib.music + QStringLiteral("/alpha.flac"), beta = lib.music + QStringLiteral("/beta.flac");
+        // The song, and then another for as long as it takes; or that one, `loud` times as loud, for `over` seconds in `every`, with the song under it or not.
+        const auto write = [](const QString &path, const QString &track, int secs, int over = 0, int every = 1, int loud = 0, bool under = true) {
+            const QString filter = over ? QStringLiteral("[0]volume='if(lt(mod(t\\,%1)\\,%2)\\,%4\\,1)':eval=frame[s];[1]volume='if(lt(mod(t\\,%1)\\,%2)\\,%3\\,0)':eval=frame[g];"
+                                                             "[s][g]amix=inputs=2:normalize=0:duration=first,volume=0.25").arg(every).arg(over).arg(loud).arg(under ? 1 : 0)
+                                        : QStringLiteral("[0][1]concat=n=2:v=0:a=1,atrim=0:%1").arg(secs);
+            if (!ffmpeg({QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), song(392), QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), song(560),
+                         QStringLiteral("-filter_complex"), filter, QStringLiteral("-metadata"), QStringLiteral("title=") + track, QStringLiteral("-metadata"), QStringLiteral("artist=Ann"), path}))
+                return false;
+            QFile f(path);
+            return f.open(QIODevice::ReadWrite) && f.setFileTime(QDateTime::currentDateTime().addSecs(-3600), QFileDevice::FileModificationTime);
+        };
+        QVERIFY(recording ? write(alpha, QStringLiteral("Alpha"), seconds) : write(alpha, QStringLiteral("Alpha"), seconds, 2, 5, 1, false));
+        QVERIFY(clearly ? write(beta, QStringLiteral("Beta"), 40, 1, 4, 6) : write(beta, QStringLiteral("Beta"), 48));
+        ImportSettings settings = lib.settings();
+        settings.skipStillImages = false;
+        lib.importer->setSettings(settings);
+        QVERIFY(lib.settle());
+
+        const bool replace = how == QLatin1String("replace");
+        const qint64 shared = lib.giveMusicVideo(replace ? alpha : beta, QStringLiteral("shared"), 392, false);
+        QVERIFY(shared > 0 && lib.sql({QStringLiteral("UPDATE videos SET yt_title = '%1'").arg(title)}));
+        if (replace) {
+            const qint64 old = lib.giveMusicVideo(beta, QStringLiteral("old"), 523, false);
+            QVERIFY(old > 0 && lib.replace(old, QStringLiteral("shared")));
+        } else if (how == QLatin1String("accept")) {
+            QVERIFY(lib.putUnderReview(shared, beta, 0));
+            lib.importer->approveVideo(shared);
+            QVERIFY(QTest::qWaitFor([&] { return !lib.importer->settling(); }, 30000));
+        }
+        QVERIFY(lib.videoOf(beta) && lib.videoOf(beta)->id == shared && !lib.videoOf(alpha));
+        QCOMPARE(lib.videoOf(beta)->given, how != QLatin1String("import"));
+
+        QSignalSpy idle(lib.importer.get(), &ImportManager::idle);
+        QCOMPARE(lib.importer->reimport({lib.db->tracksByPath().value(alpha).id}), 1);
+        QVERIFY(idle.wait(60000));
+        const std::optional<VideoInfo> its = lib.videoOf(stays ? beta : alpha);
+        QVERIFY(its && its->id == shared && its->given == stays);
+        QCOMPARE(lib.videoOf(stays ? alpha : beta).value_or(VideoInfo()).ytId, more ? QStringLiteral("next") : QString());
+        QCOMPARE(lib.logged(QStringLiteral("takeover")), stays ? 0 : 1);
+        if (stays && !more) // (it is not tried again before the usual two weeks are over)
+            QCOMPARE(lib.db->tracksByPath().value(alpha).state, QStringLiteral("not_found"));
+    }
+
+    // Bugs caught: 0, False positives: 0
     // The dialog's search (J1) listens to eight uploads: those that name the
     // song before the artist's other songs, which all score higher for being
     // on the artist's own channel; and by score where none names it.
@@ -1108,7 +1198,7 @@ private slots:
 
         QVERIFY(lib.replace(old, QStringLiteral("intro")));
         const std::optional<VideoInfo> v = lib.videoOf(beta);
-        QVERIFY(v && v->ytId == QLatin1String("intro") && v->vouched && !lib.db->video(old));
+        QVERIFY(v && v->ytId == QLatin1String("intro") && v->vouched && v->given && !lib.db->video(old));
         QCOMPARE(v->audioSource, QStringLiteral("library"));
         QVERIFY(qAbs(v->reviewStart - 20) < 0.5);
         QVERIFY(qAbs(videoTimeOfTrack(v->spans, v->reviewStart, 10) - 30) < 0.1);

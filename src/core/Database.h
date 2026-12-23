@@ -200,7 +200,7 @@ public:
     qint64 insertVideo(const VideoInfo &v);
     void updateVideoTags(const VideoInfo &v);
     // After a video's file was rebuilt: what is in it. updateVideoMedia
-    // writes the verdict on it (review, vouched) as well.
+    // writes the verdict on it (review, vouched, given) as well.
     void updateVideoStreams(const VideoInfo &v, bool verdictToo = false);
     void updateVideoMedia(const VideoInfo &v) { updateVideoStreams(v, true); }
     // What is known of the upload's channel: its id, subscribers, verified mark.

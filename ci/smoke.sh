@@ -1768,7 +1768,7 @@ rm -f "$WORK/judge-answers.json.asked"
 OUT=$(judge --mv-dir "$WORK/mvlib-j1")
 echo "$OUT" | grep -E "^\[import\] Dee|^\[judge\]|^done:" | cut -c1-120
 [[ "$OUT" == *"Imported"* && "$OUT" == *"the judge: the artist's own upload"* ]]
-[[ "$(judge_db mvlib-j1 'SELECT review, vouched, audio_source FROM videos')" == "[(0, 1, "* ]]
+[[ "$(judge_db mvlib-j1 'SELECT review, vouched, given, audio_source FROM videos')" == "[(0, 1, 0, "* ]] # (the judge's, not yours: D4.8)
 # The three questions were asked once each, the verdict with five frames.
 cat "$WORK/judge-answers.json.asked"
 [[ "$(grep -c . "$WORK/judge-answers.json.asked")" == 3 ]]
