@@ -36,8 +36,21 @@ const QString kRequest = QStringLiteral("org.freedesktop.portal.Request");
 using Pattern = std::pair<uint, QString>;
 using Filter = std::pair<QString, QList<Pattern>>;
 
-// "Pictures (*.jpg *.png)". Portals tell upper case from lower and Qt's
-// dialogs do not, so COVER.JPG gets a pattern of its own.
+// *.[jJ][pP][gG] for *.jpg: portals tell upper case from lower, and Qt's
+// dialogs do not. This is the form their documentation asks for.
+QString anyCase(const QString &pattern)
+{
+    QString out;
+    for (const QChar c : pattern) {
+        if (c.toLower() == c.toUpper())
+            out += c;
+        else
+            out += QLatin1Char('[') + c.toLower() + c.toUpper() + QLatin1Char(']');
+    }
+    return out;
+}
+
+// From "Pictures (*.jpg *.png)".
 QList<Filter> portalFilters(const QStringList &filters)
 {
     static const QRegularExpression form(QStringLiteral("^(.*)\\(([^()]*)\\)$"));
@@ -45,11 +58,8 @@ QList<Filter> portalFilters(const QStringList &filters)
     for (const QString &filter : filters) {
         const QRegularExpressionMatch m = form.match(filter);
         QList<Pattern> patterns;
-        for (const QString &pattern : m.captured(2).split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
-            patterns.append({0, pattern});
-            if (pattern.toUpper() != pattern)
-                patterns.append({0, pattern.toUpper()});
-        }
+        for (const QString &pattern : m.captured(2).split(QLatin1Char(' '), Qt::SkipEmptyParts))
+            patterns.append({0, anyCase(pattern)});
         if (!patterns.isEmpty())
             out.append({m.captured(1).trimmed(), patterns});
     }
@@ -133,12 +143,12 @@ void PortalDialog::request(const QString &title, bool folder, const QUrl &start,
             emit unavailable();
             return;
         }
-        // The dialog is up. A portal that ends now never answers, and the
-        // next open() must not wait for it.
+        // The dialog is up. A portal that ends now, or that another takes
+        // over from, never answers: the next open() must not wait for it.
         m_portalGone.setConnection(QDBusConnection::sessionBus());
-        m_portalGone.setWatchMode(QDBusServiceWatcher::WatchForUnregistration);
+        m_portalGone.setWatchMode(QDBusServiceWatcher::WatchForOwnerChange);
         m_portalGone.addWatchedService(kPortalService);
-        connect(&m_portalGone, &QDBusServiceWatcher::serviceUnregistered, this, &PortalDialog::finish, Qt::UniqueConnection);
+        connect(&m_portalGone, &QDBusServiceWatcher::serviceOwnerChanged, this, &PortalDialog::finish, Qt::UniqueConnection);
     });
 }
 

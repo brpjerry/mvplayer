@@ -78,6 +78,7 @@ Popup {
         id: artDialog
         title: "Choose a picture"
         nameFilters: ["Pictures (*.jpg *.jpeg *.png *.webp *.bmp)", "All files (*)"]
+        subject: root.trackIds // new with every opening of the editor
         currentFolder: root.firstTrack ? App.pathToUrl(root.firstTrack.path.replace(/[\\/][^\\/]*$/, "")) : ""
         onAccepted: root.art = selected
     }

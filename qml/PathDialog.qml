@@ -14,11 +14,20 @@ QtObject {
     property url currentFolder: ""          // where it starts
     property list<string> nameFilters: []   // "Pictures (*.jpg *.png)"; none: every file
     property url selected: ""
+    // What it is chosen for, where that can change while the dialog is up:
+    // the desktop's leaves the window free. An answer for another is dropped.
+    property var subject: null
     signal accepted()
 
-    function open() { portal.open(title, folder, currentFolder, nameFilters) }
+    function open() {
+        openedFor = subject
+        portal.open(title, folder, currentFolder, nameFilters)
+    }
 
+    property var openedFor: null
     function take(url) {
+        if (openedFor !== subject)
+            return
         selected = url
         accepted()
     }

@@ -112,6 +112,9 @@ def check_all(player_exe, work):
         def base_dir():
             return json.loads(ipc("state"))["baseDir"]
 
+        def art():
+            return json.loads(ipc("tag-state"))["art"]
+
         # Names that a URI has to spell out.
         first, second = (pathlib.Path(work, name) for name in ("Mu\u015bic & #1 100%25", "Other"))
         first.mkdir()
@@ -123,7 +126,7 @@ def check_all(player_exe, work):
         ipc("choose videos")
         check("no portal: Qt's dialog", wait(lambda: ipc("choosing videos") == "qt"))
 
-        name = dbus.service.BusName(SERVICE, bus)
+        name = dbus.service.BusName(SERVICE, bus, allow_replacement=True)
         portal = Portal(bus)
         ipc("choose base")
         check("a folder is asked for", wait(lambda: len(portal.asked) == 1))
@@ -157,20 +160,30 @@ def check_all(player_exe, work):
         filters = [(str(n), [(int(kind), str(p)) for kind, p in patterns]) for n, patterns in options.get("filters", [])]
         check("with its title, as a file", title == "Choose a picture" and options["directory"] == False, portal.asked[-1])
         check("with its filters, whatever the case of the ending",
-              [n for n, _ in filters] == ["Pictures", "All files"] and {(0, "*.jpg"), (0, "*.JPG"), (0, "*.png")} <= set(filters[0][1])
+              [n for n, _ in filters] == ["Pictures", "All files"] and {(0, "*.[jJ][pP][gG]"), (0, "*.[pP][nN][gG]")} <= set(filters[0][1])
               and filters[1][1] == [(0, "*")], filters)
         portal.answer(0, (second / "cover.png").as_uri())
-        check("the answer is the picture", wait(lambda: json.loads(ipc("tag-state"))["art"].endswith("/Other/cover.png")), ipc("tag-state"))
+        check("the answer is the picture", wait(lambda: art().endswith("/Other/cover.png")), art())
 
-        # The desktop's portal ends while its dialog is up, and is back.
-        ipc("choose base")
-        wait(lambda: len(portal.asked) == 5)
+        # The editor goes on to another song while the dialog is up.
+        ipc("tag-editor tracks 1")
+        ipc("choose picture")
+        asked = wait(lambda: len(portal.asked) == 5)
+        ipc("tag-editor tracks 2")
+        portal.answer(0, (second / "cover.png").as_uri())
         pump(0.3)
-        bus.release_name(SERVICE)
-        pump(0.3)
-        bus.request_name(SERVICE)
+        check("a picture chosen for one song is not another's", asked and art() == "", (asked, art()))
+
+        # Another portal takes over while the first one's dialog is up.
         ipc("choose base")
-        check("a portal that ended does not block the next dialog", wait(lambda: len(portal.asked) == 6), len(portal.asked))
+        asked = wait(lambda: len(portal.asked) == 6)
+        pump(0.3)
+        bus = dbus.SessionBus(private=True)
+        name = dbus.service.BusName(SERVICE, bus, replace_existing=True)
+        portal = Portal(bus)
+        pump(0.3)
+        ipc("choose base")
+        check("a portal that is gone does not block the next dialog", asked and wait(lambda: len(portal.asked) == 1), (asked, len(portal.asked)))
         portal.answer(1)
 
         portal.refuses = True
@@ -179,7 +192,7 @@ def check_all(player_exe, work):
         portal.refuses = False
         portal.version = 2
         ipc("choose folder")
-        check("a portal too old for folders: Qt's dialog", wait(lambda: ipc("choosing folder") == "qt") and len(portal.asked) == 6)
+        check("a portal too old for folders: Qt's dialog", wait(lambda: ipc("choosing folder") == "qt") and len(portal.asked) == 1)
         ipc("quit")
         player.wait(15)
         del name
