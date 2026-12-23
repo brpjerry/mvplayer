@@ -1805,6 +1805,29 @@ echo "$OUT" | grep "^PICTURE="
 [[ "$OUT" == *"PICTURE=image/jpeg, $(stat -c %s "$WORK/cover2.jpg") bytes"* ]]
 [[ "$("$BUILD/mvplayer-import" tags "$WORK/libt/T/t.flac" 2>/dev/null)" != *"PICTURE="* ]]
 
+# The Settings window, offscreen (see ci/settings-check.py): the row of tabs
+# stays put whatever the window shows, and a missing music folder comes first.
+# Not on Windows, as for the seek bar's check below. Drawn in software, and
+# with the stand-in that finds nothing, so no network is touched.
+if [[ -z "$EXE" ]]; then
+    echo "== the Settings window stays put"
+    for f in Near/One Near/Two Far/Three; do
+        mkdir -p "$WORK/lib-settings/$f"
+        ffmpeg -v error -y -i "$WORK/track.flac" -c copy -metadata title="${f#*/}" -metadata artist=Ada -metadata album="$f" "$WORK/lib-settings/$f/01.flac"
+    done
+    MVPLAYER_YTDLP="$EMPTY" MVPLAYER_NO_ACOUSTID=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+        "$BUILD/mvplayer" --config "$WORK/settings.conf" --music-dir "$WORK/lib-settings/Near" --music-dir "$WORK/lib-settings/Far" --mv-dir "$WORK/mvlib-settings" \
+        --ipc "$WORK/settings.sock" --mute > "$WORK/settings.log" 2>&1 &
+    UI_PID=$!
+    if ! python3 "$(dirname "$0")/settings-check.py" "$WORK/settings.sock" "$WORK/lib-settings"; then
+        kill "$UI_PID" 2>/dev/null || true
+        cat "$WORK/settings.log"
+        exit 1
+    fi
+    for _ in $(seq 1 100); do kill -0 "$UI_PID" 2>/dev/null || break; sleep 0.2; done # it quits itself
+    kill "$UI_PID" 2>/dev/null || true
+fi
+
 echo "== binaries start"
 "$BUILD/mvplayer-import" --help >/dev/null
 QT_QPA_PLATFORM=offscreen "$BUILD/mvplayer$EXE" --help >/dev/null

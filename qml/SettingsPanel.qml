@@ -8,10 +8,18 @@ import MvPlayer.Core
 Popup {
     id: root
 
+    // Its top is set by the window alone, about where a tab as tall as the
+    // window allows would sit if it were centered. The tabs are of different
+    // heights, and a folder opened in the tree or a notice changes one while
+    // it is on show: centered each time, the row of tabs moved away under the
+    // pointer. Only the bottom edge moves.
+    readonly property real windowHeight: parent ? parent.height : 800
+    parent: Overlay.overlay
+    x: parent ? Math.round((parent.width - width) / 2) : 0
+    y: Math.round(Math.max(20, (windowHeight - 480) * 0.12))
     width: 560
     // As tall as its content, as far as the window allows: then it scrolls.
-    height: Math.min(tabBar.y + tabBar.height + body.implicitHeight + 2, (Overlay.overlay ? Overlay.overlay.height : 800) - 32)
-    anchors.centerIn: Overlay.overlay
+    height: Math.min(tabBar.y + tabBar.height + body.implicitHeight + 2, windowHeight - y - 20)
     modal: true
     padding: 1
     focus: true // Escape closes it only while it has the focus
@@ -105,6 +113,14 @@ Popup {
     // For automation: how far down the settings are shown.
     readonly property real scrollY: flick.contentY
     function scrollTo(y) { flick.contentY = Math.max(0, Math.min(y, flick.contentHeight - flick.height)) }
+    // And where things are, in the window: the row of tabs, the first notice
+    // of a missing music folder (-1 without one), the row "Music library",
+    // the panel's own top and height; and the row of a folder in the tree.
+    function yOf(item) { return item ? item.mapToItem(null, 0, 0).y : -1 }
+    function places() {
+        return { tabs: yOf(tabBar), notice: yOf(awayNotices.itemAt(0)), music: yOf(musicRow), top: y, height: height }
+    }
+    function folderY(path) { return yOf(folderTree.itemAtIndex(App.folderTree.rowOf(path))) }
 
     component FolderRow: Item {
         id: folderRow
@@ -500,8 +516,88 @@ Popup {
                     width: parent.width - 2 * body.padding
                     visible: root.tab === "library"
 
+                    // A music folder that is missing, or empty although it had music:
+                    // a drive that is not mounted, or a folder that was removed. Only
+                    // you know which, so its tracks stay until you say it is gone.
+                    // First in the tab: it is the one thing here that waits for you.
+                    Repeater {
+                        id: awayNotices
+                        model: App.awayFolders
+                        delegate: Item {
+                            id: away
+                            required property var modelData
+                            property bool confirming: false
+                            readonly property string whose: modelData.tracks > 0
+                                ? (modelData.tracks === 1 ? "Its track is" : "Its " + modelData.tracks.toLocaleString(Qt.locale(), "f", 0) + " tracks are") + " kept as " + (modelData.tracks === 1 ? "it is" : "they are") + ", and no"
+                                : "No"
+                            width: parent.width
+                            height: awayText.implicitHeight + 26
+                            Connections {
+                                target: root
+                                function onClosed() { away.confirming = false }
+                            }
+
+                            Icon {
+                                id: awayIcon
+                                y: 12
+                                path: Icons.folder
+                                size: 20
+                                color: Theme.warn
+                            }
+                            // From the top down, so that the button stays where it was
+                            // pressed when the text under it is another.
+                            Column {
+                                id: awayText
+                                anchors.left: awayIcon.right
+                                anchors.leftMargin: 14
+                                anchors.right: awayButtons.left
+                                anchors.rightMargin: 20
+                                y: 13
+                                spacing: 3
+                                Text {
+                                    width: parent.width
+                                    text: (away.modelData.missing ? "Music folder not found: " : "No music in ") + App.displayPath(away.modelData.path)
+                                    color: Theme.text
+                                    font.pixelSize: 14
+                                    font.weight: Font.DemiBold
+                                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                                }
+                                Text {
+                                    width: parent.width
+                                    text: away.confirming
+                                        ? "Its tracks leave the library as deleted files do. Their videos stay, but count as untracked and can then be deleted. If the drive is only not connected, keep them."
+                                        : away.whose + " untracked video is deleted, until the folder is back. Is it gone for good, or is its drive not connected?"
+                                    color: away.confirming ? "#ff5d5d" : Theme.textDim
+                                    font.pixelSize: 12
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                            Row {
+                                id: awayButtons
+                                anchors.right: parent.right
+                                y: 13
+                                spacing: 10
+                                FlatButton {
+                                    visible: away.confirming
+                                    text: "Keep"
+                                    onClicked: away.confirming = false
+                                }
+                                FlatButton {
+                                    text: away.confirming ? "Yes, it is gone" : "It is gone…"
+                                    enabled: !App.scanning
+                                    onClicked: {
+                                        if (!away.confirming) { away.confirming = true; return }
+                                        away.confirming = false
+                                        App.takeFolderForGone(away.modelData.path)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Music library: a base directory, and the folders ticked under it.
                     Item {
+                        id: musicRow
                         width: parent.width
                         height: 64
                         Icon {
@@ -543,6 +639,7 @@ Popup {
                         }
                     }
                     FolderTree {
+                        id: folderTree
                         visible: App.baseDir.length > 0
                         width: parent.width
                         // More rows in a tall window.
@@ -698,74 +795,6 @@ Popup {
                                 text: "File…"
                                 enabled: App.configured
                                 onClicked: reimportFileDialog.open()
-                            }
-                        }
-                    }
-
-                    // A music folder that is missing, or empty although it had music:
-                    // a drive that is not mounted, or a folder that was removed. Only
-                    // you know which, so its tracks stay until you say it is gone.
-                    Repeater {
-                        model: App.awayFolders
-                        delegate: Item {
-                            id: away
-                            required property var modelData
-                            property bool confirming: false
-                            readonly property string whose: modelData.tracks > 0
-                                ? (modelData.tracks === 1 ? "Its track is" : "Its " + modelData.tracks.toLocaleString(Qt.locale(), "f", 0) + " tracks are") + " kept as " + (modelData.tracks === 1 ? "it is" : "they are") + ", and no"
-                                : "No"
-                            width: parent.width
-                            height: awayText.implicitHeight + 34
-                            Connections {
-                                target: root
-                                function onClosed() { away.confirming = false }
-                            }
-
-                            Column {
-                                id: awayText
-                                anchors.left: parent.left
-                                anchors.right: awayButtons.left
-                                anchors.rightMargin: 20
-                                anchors.bottom: parent.bottom
-                                anchors.bottomMargin: 6
-                                spacing: 3
-                                Text {
-                                    width: parent.width
-                                    text: (away.modelData.missing ? "Music folder not found: " : "No music in ") + App.displayPath(away.modelData.path)
-                                    color: Theme.text
-                                    font.pixelSize: 14
-                                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
-                                }
-                                Text {
-                                    width: parent.width
-                                    text: away.confirming
-                                        ? "Its tracks leave the library as deleted files do. Their videos stay, but count as untracked and can then be deleted. If the drive is only not connected, keep them."
-                                        : away.whose + " untracked video is deleted, until the folder is back. Is it gone for good, or is its drive not connected?"
-                                    color: away.confirming ? "#ff5d5d" : Theme.textDim
-                                    font.pixelSize: 12
-                                    wrapMode: Text.WordWrap
-                                }
-                            }
-                            Row {
-                                id: awayButtons
-                                anchors.right: parent.right
-                                anchors.bottom: parent.bottom
-                                anchors.bottomMargin: 10
-                                spacing: 10
-                                FlatButton {
-                                    visible: away.confirming
-                                    text: "Keep"
-                                    onClicked: away.confirming = false
-                                }
-                                FlatButton {
-                                    text: away.confirming ? "Yes, it is gone" : "It is gone…"
-                                    enabled: !App.scanning
-                                    onClicked: {
-                                        if (!away.confirming) { away.confirming = true; return }
-                                        away.confirming = false
-                                        App.takeFolderForGone(away.modelData.path)
-                                    }
-                                }
                             }
                         }
                     }
