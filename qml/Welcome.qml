@@ -1,16 +1,16 @@
 import QtQuick
-import QtQuick.Dialogs
 import MvPlayer.Core
 
 // First-run screen: pick the music library to build the MV library from.
 Item {
     id: root
 
-    FolderDialog {
+    PathDialog {
         id: dialog
+        folder: true
         title: "Select the base directory of your music"
         currentFolder: App.pathToUrl(App.baseDir)
-        onAccepted: App.baseDir = App.urlToPath(selectedFolder)
+        onAccepted: App.baseDir = App.urlToPath(selected)
     }
     readonly property bool hasBase: App.baseDir.length > 0
 

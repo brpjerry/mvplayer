@@ -51,7 +51,8 @@ jobs:
         run: |
           pacman -Sy --noconfirm archlinux-keyring
           pacman -Syu --noconfirm git cmake ninja qt6-base qt6-declarative qt6-shadertools \
-            openssl mpv libpulse taglib chromaprint ffmpeg yt-dlp python
+            openssl mpv libpulse taglib chromaprint ffmpeg yt-dlp python \
+            python-dbus python-gobject
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ inputs.ref }}

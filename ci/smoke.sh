@@ -1929,4 +1929,20 @@ PY
     for _ in $(seq 1 100); do kill -0 "$UI_PID" 2>/dev/null || break; sleep 0.2; done
     kill "$UI_PID" 2>/dev/null || true
 fi
+
+# The desktop's own dialogs for folders and files, asked for over D-Bus of a
+# stand-in for the desktop (see ci/portal-check.py). Left out where the D-Bus
+# tools or Python's dbus and gi modules are missing.
+# Bugs caught: 0, False positives: 0
+if [[ -z "$EXE" ]]; then
+    echo "== the desktop's folder and file dialogs"
+    PORTAL_RESULT=0
+    MVPLAYER_YTDLP="$EMPTY" MVPLAYER_NO_ACOUSTID=1 python3 "$(dirname "$0")/portal-check.py" "$BUILD/mvplayer" "$WORK/portal" > "$WORK/portal.log" 2>&1 || PORTAL_RESULT=$?
+    if [[ "$PORTAL_RESULT" -eq 77 ]]; then
+        echo "skipped: no dbus-run-session, or no dbus and gi modules for Python"
+    elif [[ "$PORTAL_RESULT" -ne 0 ]]; then
+        cat "$WORK/portal.log"
+        exit 1
+    fi
+fi
 echo "smoke ok"

@@ -906,6 +906,9 @@ Platform-specific code is confined to:
   need System Media Transport Controls.
 - `src/ui/SystemTheme.cpp`: the desktop portal's dark/light preference, with
   Qt's own as the fallback.
+- `src/ui/PortalDialog.cpp`: the desktop's own dialogs for folders and files
+  on Linux, from the desktop portal (`xdg-desktop-portal` with a backend that
+  has a file chooser); without one, and on Windows, the dialogs are Qt's.
 - `src/ui/MpvItem.cpp`: the native-display hand-off to mpv.
 - `src/ui/YtDlpUpdater.cpp`: the yt-dlp download, offered only on Windows.
 - `src/ui/WindowFrame.cpp`: on Windows the system title bar is removed and the

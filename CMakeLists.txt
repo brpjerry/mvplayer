@@ -132,6 +132,7 @@ qt_add_executable(mvplayer
     src/ui/WindowFrame.h src/ui/WindowFrame.cpp
     src/ui/PointerPacer.h src/ui/PointerPacer.cpp
     src/ui/PageKeys.h src/ui/PageKeys.cpp
+    src/ui/PortalDialog.h src/ui/PortalDialog.cpp
     src/ui/SystemVolume.h src/ui/SystemVolume.cpp
     src/ui/SingleInstance.h src/ui/SingleInstance.cpp
     ${MV_WINDOWS_RC}
@@ -185,6 +186,7 @@ set(MV_QML_FILES
     qml/TagEditor.qml
     qml/Picks.qml
     qml/PickTick.qml
+    qml/PathDialog.qml
 )
 foreach(f ${MV_QML_FILES})
     get_filename_component(fname ${f} NAME)

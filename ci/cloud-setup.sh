@@ -22,7 +22,7 @@ TAGLIB_VERSION=2.1.1
 apt-get update -qq
 apt-get install -y -qq --no-install-recommends \
     build-essential cmake ninja-build pkg-config git curl ca-certificates \
-    python3 python3-pip ffmpeg \
+    python3 python3-pip python3-dbus python3-gi dbus ffmpeg \
     libssl-dev libmpv-dev libpulse-dev libchromaprint-dev zlib1g-dev libutfcpp-dev \
     libgl-dev libegl-dev libvulkan-dev libxkbcommon-dev libfontconfig1-dev \
     libfreetype-dev libdbus-1-dev \
