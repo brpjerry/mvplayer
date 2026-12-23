@@ -1960,6 +1960,108 @@ private slots:
     }
 
     // Bugs caught: 0, False positives: 0
+    // A video is accepted for another track than the one its file was made
+    // for: the file has that track's tags too, also where its streams are
+    // right as they are. Accepted once more for the track it is tagged as, it
+    // is not written again.
+    void acceptedVideoIsTaggedAsItsTrack_data()
+    {
+        QTest::addColumn<bool>("own"); // the file has the accepted track's audio
+        QTest::newRow("YouTube's audio alone") << false;
+        QTest::newRow("the track's audio") << true;
+    }
+    void acceptedVideoIsTaggedAsItsTrack()
+    {
+        QFETCH(bool, own);
+        Library lib;
+        const QString alpha = lib.music + QStringLiteral("/alpha.flac"), beta = lib.music + QStringLiteral("/beta.flac");
+        QVERIFY(writeFlac(alpha, 262, QStringLiteral("Alpha"), QStringLiteral("Ann"), QStringLiteral("One")));
+        QVERIFY(writeFlac(beta, 392, QStringLiteral("Beta"), QStringLiteral("Bob"), QString())); // (it has no album)
+        ImportSettings settings = lib.settings();
+        settings.replaceAudio = own;
+        lib.importer->setSettings(settings);
+        QVERIFY(lib.settle());
+        const qint64 card = lib.giveMusicVideo(beta, QStringLiteral("card"), 392, own);
+        QVERIFY(card > 0);
+        const QString file = lib.db->video(card)->path, made = lib.tmp.filePath(QStringLiteral("made.mkv"));
+        const auto retag = [&](const QStringList &tags) {
+            QStringList args{QStringLiteral("-i"), file, QStringLiteral("-map"), QStringLiteral("0"), QStringLiteral("-c"), QStringLiteral("copy")};
+            for (const QString &tag : tags)
+                args << QStringLiteral("-metadata") << tag;
+            return ffmpeg(args << made) && QFile::remove(file) && QFile::rename(made, file);
+        };
+        QVERIFY(retag({QStringLiteral("title=Alpha"), QStringLiteral("artist=Ann"), QStringLiteral("album=One")}));
+        QVERIFY(lib.putUnderReview(card, alpha, 0) && lib.putUnderReview(card, beta, own ? 1 : 0));
+        const auto accept = [&] {
+            lib.importer->approveVideo(card, lib.db->tracksByPath().value(beta).id);
+            return QTest::qWaitFor([&] { return !lib.importer->settling(); }, 30000) && lib.videoOf(beta) && !lib.videoOf(beta)->review;
+        };
+        const QString tags = QStringLiteral("format_tags=title,artist,album"), streams = own ? QStringLiteral("flac opus") : QStringLiteral("opus");
+        QCOMPARE(probed(file, tags), QStringLiteral("Alpha,Ann,One"));
+
+        QVERIFY(accept());
+        QCOMPARE(probed(file, tags), QStringLiteral("Beta,Bob"));
+        QCOMPARE(probed(file, QStringLiteral("stream=codec_name"), QStringLiteral("a")), streams);
+
+        const QByteArray whole = lib.files().value(QDir(lib.mv).relativeFilePath(file)); // (written again it would differ: its id is made up anew)
+        QVERIFY(!whole.isEmpty() && lib.putUnderReview(card, beta, own ? 1 : 0));
+        QVERIFY(accept());
+        QVERIFY(lib.files().value(QDir(lib.mv).relativeFilePath(file)) == whole);
+
+        // One wrong tag is enough: an album the track is not on.
+        QVERIFY(retag({QStringLiteral("album=One")}) && lib.putUnderReview(card, beta, own ? 1 : 0));
+        QVERIFY(accept());
+        QCOMPARE(probed(file, tags), QStringLiteral("Beta,Bob"));
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // A video two tracks have, from before a video had one: the closer fit
+    // keeps it, and the file is tagged as that track's, whoever's it was
+    // made as and though it plays YouTube's audio before and after. A file
+    // that cannot be written stays as it is, and the video is settled all
+    // the same.
+    void sharedVideoIsTaggedAsItsKeeper_data()
+    {
+        QTest::addColumn<bool>("writable");
+        QTest::newRow("tagged") << true;
+        QTest::newRow("cannot be written") << false;
+    }
+    void sharedVideoIsTaggedAsItsKeeper()
+    {
+        QFETCH(bool, writable);
+        qputenv("MVPLAYER_NO_MUSICBRAINZ", "1");
+        qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
+        const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_NO_MUSICBRAINZ"); qunsetenv("MVPLAYER_MIN_TRACK_SECS"); });
+        Library lib;
+        const FakeSite site(lib.tmp.filePath(QStringLiteral("site")));
+        QVERIFY(site.list({{QStringLiteral("topic"), QStringLiteral("Beta"), QStringLiteral("Ann - Topic")}})); // (nothing usable)
+        const QString alpha = lib.music + QStringLiteral("/alpha.flac"), beta = lib.music + QStringLiteral("/beta.flac");
+        QVERIFY(writeFlac(alpha, 262, QStringLiteral("Alpha"), QStringLiteral("Ann"), QStringLiteral("One")));
+        QVERIFY(writeFlac(beta, 392, QStringLiteral("Beta"), QStringLiteral("Ann"), QStringLiteral("Two")));
+        ImportSettings settings = lib.settings();
+        settings.replaceAudio = false;
+        settings.skipStillImages = false;
+        lib.importer->setSettings(settings);
+        QVERIFY(lib.settle());
+        const qint64 shared = lib.giveMusicVideo(alpha, QStringLiteral("shared"), 392, false);
+        QVERIFY(shared > 0);
+        VideoInfo v = *lib.db->video(shared);
+        v.vouched = true; // (the re-import has nothing against it)
+        lib.db->updateVideoMedia(v);
+        const qint64 betaId = lib.db->tracksByPath().value(beta).id;
+        QVERIFY(lib.db->giveNewRecording(betaId) > 0); // (known already: the scan beside the re-import would tell it at any moment)
+        lib.db->setTrackResult(betaId, QStringLiteral("done"), shared, QString());
+        QVERIFY(writable || QDir().mkpath(v.path + QStringLiteral(".part.mkv"))); // (in the way of the new file)
+        QSignalSpy idle(lib.importer.get(), &ImportManager::idle);
+        QCOMPARE(lib.importer->reimport({betaId}), 1);
+        QVERIFY(idle.wait(60000));
+
+        QVERIFY(lib.videoOf(beta) && lib.videoOf(beta)->id == shared && !lib.videoOf(alpha));
+        QCOMPARE(lib.logged(QStringLiteral("shared-settled")), 1);
+        QCOMPARE(probed(v.path, QStringLiteral("format_tags=title,album")), writable ? QStringLiteral("Beta,Two") : QStringLiteral("Alpha"));
+    }
+
+    // Bugs caught: 0, False positives: 0
     // Replace… with an upload under review whose candidates cannot be let
     // go: the track keeps the video it had, and the upload waits for review
     // as before, with the file it had. The next try goes through, with nobody
