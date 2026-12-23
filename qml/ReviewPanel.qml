@@ -333,45 +333,20 @@ Rectangle {
     }
 
     // ---- The last verdict, which can be taken back ------------------------
+    function buttonCenter() { return undoBar.buttonCenter() }
     Item {
         id: undo
         anchors.top: head.bottom
         width: root.panelWidth
-        height: App.undoAvailable ? undoRow.implicitHeight + 16 : 0
+        height: App.undoAvailable ? undoBar.implicitHeight + 8 : 0
         visible: height > 0
         clip: true
         Behavior on height { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutCubic } }
-        Rectangle {
+        UndoBar {
+            id: undoBar
             x: 12
             y: 4
             width: parent.width - 24
-            height: undoRow.implicitHeight + 8
-            radius: Theme.radiusSmall
-            color: Theme.raised
-            Row {
-                id: undoRow
-                x: 6
-                y: 4
-                width: parent.width - 12
-                spacing: 8
-                FlatButton {
-                    id: undoButton
-                    anchors.verticalCenter: parent.verticalCenter
-                    icon: Icons.undo
-                    text: "Undo"
-                    onClicked: App.undoVerdict()
-                }
-                Text {
-                    anchors.verticalCenter: parent.verticalCenter
-                    width: parent.width - undoButton.width - parent.spacing
-                    text: App.undoLabel
-                    color: Theme.textDim
-                    font.pixelSize: 12
-                    wrapMode: Text.Wrap
-                    maximumLineCount: 2
-                    elide: Text.ElideRight
-                }
-            }
         }
     }
 

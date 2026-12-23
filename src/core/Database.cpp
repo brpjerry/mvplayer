@@ -11,7 +11,6 @@
 #include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
-#include <QSqlRecord>
 #include <QVariant>
 
 #include <algorithm>
@@ -758,6 +757,88 @@ void Database::removeAbsentTracksOf(qint64 videoId)
     q.prepare(QStringLiteral("DELETE FROM tracks WHERE video_id = ? AND absent = 1"));
     q.addBindValue(videoId);
     run(q);
+}
+
+Database::ForgottenTracks Database::takeAbsentTracksOf(qint64 videoId)
+{
+    ForgottenTracks out;
+    QSqlQuery q(conn());
+    q.prepare(QStringLiteral("SELECT * FROM tracks WHERE video_id = ? AND absent = 1 ORDER BY id"));
+    q.addBindValue(videoId);
+    if (run(q)) {
+        while (q.next())
+            out.rows << q.record();
+    }
+    removeAbsentTracksOf(videoId);
+    for (const QSqlRecord &r : std::as_const(out.rows)) {
+        const qint64 recording = r.value(QStringLiteral("recording")).toLongLong();
+        if (recording > 0 && hasRecording(recording))
+            out.shared.insert(recording);
+    }
+    return out;
+}
+
+bool Database::hasRecording(qint64 recording)
+{
+    QSqlQuery q(conn());
+    q.prepare(QStringLiteral("SELECT 1 FROM tracks WHERE recording = ? LIMIT 1"));
+    q.addBindValue(recording);
+    return run(q) && q.next();
+}
+
+void Database::restoreForgottenTracks(const ForgottenTracks &tracks, qint64 videoId)
+{
+    // The numbers of tracks and recordings are given out again once nothing
+    // has them: a track found since may have one of these by now, and is
+    // neither this track nor its recording.
+    QSet<qint64> had;
+    for (const QSqlRecord &r : tracks.rows)
+        had.insert(r.value(QStringLiteral("recording")).toLongLong());
+    qint64 next = qMax(newRecording(), had.isEmpty() ? 0 : *std::max_element(had.begin(), had.end()) + 1);
+    QHash<qint64, qint64> renumbered;
+    for (qint64 recording : std::as_const(had)) {
+        if (recording <= 0 || tracks.shared.contains(recording) || !hasRecording(recording))
+            continue;
+        renumbered.insert(recording, next);
+        // What was turned down for it stays turned down.
+        QSqlQuery q(conn());
+        q.prepare(QStringLiteral("INSERT OR IGNORE INTO rejected_videos (key, yt_id) SELECT ?, yt_id FROM rejected_videos WHERE key = ?"));
+        q.addBindValue(QStringLiteral("r%1").arg(next));
+        q.addBindValue(QStringLiteral("r%1").arg(recording));
+        run(q);
+        ++next;
+    }
+    for (QSqlRecord r : tracks.rows) {
+        QSqlQuery there(conn());
+        there.prepare(QStringLiteral("SELECT id = ?, path = ? FROM tracks WHERE id = ? OR path = ?"));
+        for (int i = 0; i < 2; ++i) {
+            there.addBindValue(r.value(QStringLiteral("id")));
+            there.addBindValue(r.value(QStringLiteral("path")));
+        }
+        if (!run(there))
+            continue;
+        bool idTaken = false, cameBack = false;
+        while (there.next()) {
+            idTaken |= there.value(0).toBool();
+            cameBack |= there.value(1).toBool();
+        }
+        if (cameBack)
+            continue;
+        if (idTaken)
+            r.setNull(QStringLiteral("id")); // (the next free one)
+        if (const qint64 n = renumbered.value(r.value(QStringLiteral("recording")).toLongLong()); n > 0)
+            r.setValue(QStringLiteral("recording"), n);
+        r.setValue(QStringLiteral("video_id"), videoId);
+        QStringList cols;
+        for (int i = 0; i < r.count(); ++i)
+            cols << r.fieldName(i);
+        QSqlQuery q(conn());
+        q.prepare(QStringLiteral("INSERT INTO tracks (%1) VALUES (?%2)")
+                      .arg(cols.join(QStringLiteral(", ")), QStringLiteral(", ?").repeated(cols.size() - 1)));
+        for (int i = 0; i < r.count(); ++i)
+            q.addBindValue(r.value(i));
+        run(q);
+    }
 }
 
 void Database::setTrackResult(qint64 id, const QString &state, qint64 videoId, const QString &message)
@@ -1770,7 +1851,7 @@ void Database::restoreTrackState(const TrackState &t)
     run(q);
 }
 
-bool Database::restoreVideo(const VideoInfo &v)
+qint64 Database::restoreVideo(const VideoInfo &v)
 {
     // (The columns of kVideoCols after the id, in that order.)
     static const QStringList cols = QString::fromLatin1(kVideoCols).split(QStringLiteral(", ")).mid(1);
@@ -1813,22 +1894,25 @@ bool Database::restoreVideo(const VideoInfo &v)
     QStringList sets;
     for (const QString &c : cols)
         sets << c + QStringLiteral(" = ?");
+    // (By its upload as well: the id of a video that is gone is given to
+    // the next one that is brought in.)
     QSqlQuery u(conn());
-    u.prepare(QStringLiteral("UPDATE videos SET %1 WHERE id = ?").arg(sets.join(QStringLiteral(", "))));
+    u.prepare(QStringLiteral("UPDATE videos SET %1 WHERE id = ? AND yt_id = ?").arg(sets.join(QStringLiteral(", "))));
     bind(u);
     u.addBindValue(v.id);
+    u.addBindValue(v.ytId);
     if (!run(u))
-        return false;
+        return 0;
     if (u.numRowsAffected() > 0)
-        return true;
+        return v.id;
     if (videoByYtId(v.ytId))
-        return false;
+        return 0;
     QSqlQuery i(conn());
     i.prepare(QStringLiteral("INSERT INTO videos (id, %1) VALUES (?%2)")
                   .arg(cols.join(QStringLiteral(", ")), QStringLiteral(", ?").repeated(cols.size())));
-    i.addBindValue(v.id);
+    i.addBindValue(video(v.id) ? QVariant() : QVariant(v.id));
     bind(i);
-    return run(i);
+    return run(i) ? i.lastInsertId().toLongLong() : 0;
 }
 
 bool Database::videoRejectedFor(const TrackInfo &track, const QString &ytId)

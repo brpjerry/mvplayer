@@ -33,6 +33,7 @@ Item {
     property bool playing: false   // ...and not paused
     property bool selected: false  // picked with Ctrl+click or Shift+click, for a batch edit of its track's tags
     readonly property Item thumbnail: thumbItem
+    readonly property ReviewControls controls: verdictControls
 
     signal clicked(int modifiers)  // a left click: it plays, or picks with Ctrl or Shift held
     signal menuRequested()         // a right click
@@ -242,6 +243,7 @@ Item {
     }
 
     ReviewControls {
+        id: verdictControls
         visible: root.review || (root.orphan && root.orphanView)
         x: body.x + thumbItem.x
         y: body.y + thumbItem.y

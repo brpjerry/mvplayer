@@ -75,6 +75,27 @@ QString mismatchReason(const AudioAlign::Result &r)
     return QStringLiteral("only part of the track is in this video: fingerprints match %1 s of %2 s").arg(qRound(m)).arg(qRound(r.trackSec));
 }
 
+// (By UTF-16: a plain string is not read as UTF-8 everywhere.)
+std::filesystem::path filesystemPath(const QString &path)
+{
+    return std::filesystem::path(path.toStdU16String());
+}
+
+// Moves a file, over the one that is there, if any; also to another disk.
+bool moveFile(const QString &from, const QString &to)
+{
+    std::error_code ec;
+    std::filesystem::rename(filesystemPath(from), filesystemPath(to), ec);
+    if (!ec) {
+        // (Two names of one file, as a hard link is, are both left there.)
+        QFile::remove(from);
+        return true;
+    }
+    if (!QFile::exists(from) || (QFile::exists(to) && !QFile::remove(to)))
+        return false;
+    return QFile::copy(from, to) && QFile::remove(from);
+}
+
 // A video leaves the library with what is kept beside it. (The subtitles
 // after the video: any that are put there meanwhile are seen, see
 // subtitleVideos.)
@@ -455,9 +476,10 @@ QString ImportManager::undoLabel() const
     return m_undo ? m_undo->label : QString();
 }
 
-void ImportManager::beginUndo(const QString &verdict, const QString &label)
+void ImportManager::beginUndo(int step, const QString &verdict, const QString &label)
 {
     m_recording = std::make_unique<Undo>();
+    m_recording->step = step;
     m_recording->verdict = verdict;
     m_recording->label = label;
     m_recordingThread = QThread::currentThread();
@@ -485,26 +507,38 @@ void ImportManager::recordVideo(const VideoInfo &v)
     }
 }
 
-void ImportManager::setAside(const QString &path, bool copy)
+bool ImportManager::setAside(Undo &undo, qint64 videoId, const QString &path, bool copy)
 {
-    if (!m_recording || path.isEmpty() || !QFile::exists(path))
-        return;
-    const QString dir = undoDir();
-    QDir().mkpath(dir);
-    const QString aside = QDir(dir).filePath(QStringLiteral("%1-%2").arg(m_recording->files.size()).arg(QFileInfo(path).fileName()));
-    std::error_code ec;
+    if (path.isEmpty() || !QFile::exists(path))
+        return false;
+    // By numbers no other step has: the last one's files are still there,
+    // and may be of the same video. (Nor by the file's name, which can be as
+    // long as a name can get.)
+    const QString aside = QDir(undoDir()).filePath(QStringLiteral("%1-%2").arg(undo.step).arg(undo.files.size()));
+    QMutexLocker lock(&m_asideMutex);
+    QDir().mkpath(undoDir());
     if (copy) {
         // The file is about to be rewritten (in a new file, moved over this
         // one): a hard link keeps this one as it is.
-        std::filesystem::create_hard_link(std::filesystem::path(path.toStdString()), std::filesystem::path(aside.toStdString()), ec);
+        std::error_code ec;
+        std::filesystem::create_hard_link(filesystemPath(path), filesystemPath(aside), ec);
         if (ec && !QFile::copy(path, aside))
-            return;
-    } else {
-        std::filesystem::rename(std::filesystem::path(path.toStdString()), std::filesystem::path(aside.toStdString()), ec);
-        if (ec && !(QFile::copy(path, aside) && QFile::remove(path)))
-            return;
+            return false;
+    } else if (!moveFile(path, aside)) {
+        return false;
     }
-    m_recording->files.insert(path, aside);
+    undo.files << Undo::File{videoId, path, aside};
+    return true;
+}
+
+bool ImportManager::setVideoAside(Undo &undo, const VideoInfo &v)
+{
+    if (!setAside(undo, v.id, v.path, false) && QFile::exists(v.path))
+        return false;
+    for (const QString &sub : Subtitles::sidecars(v.path)) // (after the video, as in removeVideoFiles)
+        setAside(undo, v.id, sub, false);
+    setAside(undo, v.id, v.thumb, false);
+    return true;
 }
 
 void ImportManager::endUndo()
@@ -513,18 +547,22 @@ void ImportManager::endUndo()
         return;
     std::unique_ptr<Undo> done = std::move(m_recording);
     m_recordingThread = nullptr;
-    if (!done->changed) {
+    if (done->changed)
+        keepUndo(std::move(done));
+    else
         dropUndo(std::move(done));
-        return;
-    }
-    // The verdict before it is past taking back.
-    std::unique_ptr<Undo> previous;
+}
+
+void ImportManager::keepUndo(std::unique_ptr<Undo> undo)
+{
+    // One step: the one before it is past taking back. (That can be the one
+    // just carried out, where an orphan was deleted while it was.)
     {
         QMutexLocker lock(&m_undoMutex);
-        previous = std::move(m_undo);
-        m_undo = std::move(done);
+        if (!m_undo || m_undo->step < undo->step)
+            std::swap(m_undo, undo);
     }
-    dropUndo(std::move(previous));
+    dropUndo(std::move(undo));
     emit undoChanged();
 }
 
@@ -532,8 +570,14 @@ void ImportManager::dropUndo(std::unique_ptr<Undo> undo)
 {
     if (!undo)
         return;
-    for (const QString &aside : std::as_const(undo->files))
-        QFile::remove(aside);
+    for (const Undo::File &f : std::as_const(undo->files))
+        QFile::remove(f.aside);
+    removeUndoDir();
+}
+
+void ImportManager::removeUndoDir()
+{
+    QMutexLocker lock(&m_asideMutex);
     QDir().rmdir(undoDir());
 }
 
@@ -565,52 +609,95 @@ void ImportManager::undoVerdict()
 
 void ImportManager::undoJob(const Undo &undo)
 {
-    // Each video as it was, in the order they were recorded: the one judged
-    // first, then the ones deleted with it.
+    // (In the order lookups claim theirs. And also when the app closes
+    // meanwhile: what is set aside is deleted then.)
     QStringList claimed;
+    for (const VideoInfo &v : undo.videos)
+        claimed << v.ytId;
+    claimed.removeDuplicates();
+    claimed.sort();
+    for (const QString &ytId : std::as_const(claimed))
+        claimVideo(ytId, true);
     const auto release = qScopeGuard([&] {
         for (const QString &ytId : std::as_const(claimed))
             releaseVideo(ytId);
     });
-    for (const VideoInfo &v : undo.videos) {
-        if (!claimVideo(v.ytId))
-            return;
-        claimed << v.ytId;
+    const std::optional<QVector<QPair<qint64, bool>>> done = putBack(undo);
+    if (!done) {
+        keepUndo(std::make_unique<Undo>(undo));
+        return;
     }
-    QVector<qint64> added, changed;
+    const QVector<QPair<qint64, bool>> back = *done;
     QJsonArray videos;
-    {
-        const Database::Transaction atOnce(m_db);
-        for (const VideoInfo &v : undo.videos) {
-            const bool existed = m_db->video(v.id).has_value();
-            if (!m_db->restoreVideo(v)) {
-                qWarning().noquote() << "[review] cannot put back" << v.ytTitle << ": another video has its YouTube id";
-                continue;
-            }
-            m_db->restoreCandidates(v.id, undo.candidates.value(v.id));
-            (existed ? changed : added) << v.id;
-            videos.append(QJsonObject{{QStringLiteral("videoId"), v.id}, {QStringLiteral("id"), v.ytId}, {QStringLiteral("title"), v.ytTitle},
-                                      {QStringLiteral("deleted"), !existed}});
-        }
-        for (const Database::TrackState &t : undo.tracks)
-            m_db->restoreTrackState(t);
-        for (const auto &r : undo.rejected)
-            m_db->unrejectVideoFor(r.first, r.second);
+    for (const auto &[id, deleted] : back) {
+        if (const std::optional<VideoInfo> v = m_db->video(id))
+            videos.append(QJsonObject{{QStringLiteral("videoId"), id}, {QStringLiteral("id"), v->ytId}, {QStringLiteral("title"), v->ytTitle},
+                                      {QStringLiteral("deleted"), deleted}});
     }
-    for (auto it = undo.files.constBegin(); it != undo.files.constEnd(); ++it) {
-        QDir().mkpath(QFileInfo(it.key()).absolutePath());
-        std::error_code ec;
-        std::filesystem::rename(std::filesystem::path(it.value().toStdString()), std::filesystem::path(it.key().toStdString()), ec);
-        if (ec)
-            qWarning().noquote() << "[review] cannot put back" << it.key() << ":" << QString::fromStdString(ec.message());
-    }
-    QDir().rmdir(undoDir());
-    qInfo().noquote() << QStringLiteral("[review] taken back: %1").arg(undo.label);
+    if (!back.isEmpty())
+        qInfo().noquote() << QStringLiteral("[review] taken back: %1").arg(undo.label);
     appendLog({{QStringLiteral("event"), QStringLiteral("undo")}, {QStringLiteral("verdict"), undo.verdict}, {QStringLiteral("videos"), videos}});
-    for (qint64 id : std::as_const(added))
-        emit videoAdded(id);
-    for (qint64 id : std::as_const(changed))
-        emit videoChanged(id);
+    for (const auto &[id, deleted] : back) {
+        if (deleted)
+            emit videoAdded(id);
+        else
+            emit videoChanged(id);
+    }
+}
+
+std::optional<QVector<QPair<qint64, bool>>> ImportManager::putBack(const Undo &undo)
+{
+    // One whose upload the library has again by now, as another track's
+    // video, stays deleted: an upload is there once. The files first: a row
+    // is of a file that is there.
+    QSet<qint64> notBack;
+    for (const VideoInfo &v : undo.videos) {
+        const std::optional<VideoInfo> there = m_db->videoByYtId(v.ytId);
+        if (there && (there->id != v.id || undo.deleted.contains(v.id))) {
+            notBack.insert(v.id);
+            qInfo().noquote() << QStringLiteral("[review] “%1” (%2) is not put back: the library has the upload again").arg(v.title, v.ytTitle);
+        }
+    }
+    for (const Undo::File &f : undo.files) {
+        if (notBack.contains(f.videoId)) {
+            QFile::remove(f.aside);
+            continue;
+        }
+        QDir().mkpath(QFileInfo(f.path).absolutePath());
+        if (moveFile(f.aside, f.path))
+            continue;
+        qWarning().noquote() << "[review] cannot put back" << f.path << "from" << f.aside;
+        if (&f == &undo.files.first())
+            return std::nullopt; // (the video that was judged: its file comes first)
+    }
+    removeUndoDir();
+
+    // Each video as it was, in the order they were recorded: the one judged
+    // first, then the ones deleted with it.
+    QVector<QPair<qint64, bool>> back;
+    QHash<qint64, qint64> ids; // the id it had, the id it has
+    const Database::Transaction atOnce(m_db);
+    for (const VideoInfo &v : undo.videos) {
+        if (notBack.contains(v.id))
+            continue;
+        const bool deleted = m_db->lacksVideo(v.ytId);
+        const qint64 id = m_db->restoreVideo(v);
+        if (id <= 0) {
+            qWarning().noquote() << "[review] cannot put back" << v.ytTitle;
+            continue;
+        }
+        ids.insert(v.id, id);
+        back << qMakePair(id, deleted);
+        m_db->restoreCandidates(id, undo.candidates.value(v.id));
+        m_db->restoreForgottenTracks(undo.forgotten.value(v.id), id);
+    }
+    for (Database::TrackState t : undo.tracks) {
+        t.videoId = ids.value(t.videoId, t.videoId);
+        m_db->restoreTrackState(t);
+    }
+    for (const auto &r : undo.rejected)
+        m_db->unrejectVideoFor(r.first, r.second);
+    return back;
 }
 
 void ImportManager::rescan()
@@ -895,11 +982,8 @@ void ImportManager::discardVideo(const VideoInfo &v)
     m_db->removeVideo(v.id);
     // Deleted by a verdict that can be taken back: set aside instead.
     if (recording()) {
-        for (const QString &sub : Subtitles::sidecars(v.path))
-            setAside(sub, false);
-        setAside(v.path, false);
-        if (!v.thumb.isEmpty())
-            setAside(v.thumb, false);
+        m_recording->deleted.insert(v.id);
+        setVideoAside(*m_recording, v);
     }
     clearAway(v);
     emit videoRemoved(v.id);
@@ -1090,9 +1174,9 @@ void ImportManager::approveVideo(qint64 videoId, qint64 trackId, bool byJudge)
     ++m_reviewJobs;
     emit activityChanged();
     const ImportSettings cfg = settings();
-    const bool undoable = m_keepsUndo;
-    m_verdictPool.start([this, videoId, trackId, cfg, undoable, byJudge] {
-        approveJob(videoId, trackId, cfg, false, undoable, byJudge);
+    const int step = m_keepsUndo ? ++m_undoSteps : 0;
+    m_verdictPool.start([this, videoId, trackId, cfg, step, byJudge] {
+        approveJob(videoId, trackId, cfg, false, step, byJudge);
         QMetaObject::invokeMethod(this, [this] {
             // Counted down on the main thread, after whatever the job
             // queued there (a re-lookup) has landed: a scan ending in
@@ -1109,9 +1193,9 @@ void ImportManager::rejectVideo(qint64 videoId, bool byJudge)
 {
     ++m_reviewJobs;
     emit activityChanged();
-    const bool undoable = m_keepsUndo;
-    m_verdictPool.start([this, videoId, undoable, byJudge] {
-        rejectJob(videoId, QString(), undoable, byJudge);
+    const int step = m_keepsUndo ? ++m_undoSteps : 0;
+    m_verdictPool.start([this, videoId, step, byJudge] {
+        rejectJob(videoId, QString(), step, byJudge);
         QMetaObject::invokeMethod(this, [this] {
             // Counted down on the main thread, after whatever the job
             // queued there (a re-lookup) has landed: a scan ending in
@@ -1124,7 +1208,7 @@ void ImportManager::rejectVideo(qint64 videoId, bool byJudge)
     });
 }
 
-void ImportManager::approveJob(qint64 videoId, qint64 trackId, const ImportSettings &cfg, bool byChannel, bool undoable, bool byJudge)
+void ImportManager::approveJob(qint64 videoId, qint64 trackId, const ImportSettings &cfg, bool byChannel, int step, bool byJudge)
 {
     std::optional<VideoInfo> v = m_db->video(videoId);
     if (!v || !v->review)
@@ -1143,10 +1227,10 @@ void ImportManager::approveJob(qint64 videoId, qint64 trackId, const ImportSetti
     // Kept so that it can be taken back: the rows as they are, and the file
     // as it is before the other candidates' audio is taken out of it.
     const auto keep = qScopeGuard([&] { endUndo(); });
-    if (undoable) {
-        beginUndo(QStringLiteral("accept"), QStringLiteral("Accepted “%1”").arg(v->ytTitle));
+    if (step > 0) {
+        beginUndo(step, QStringLiteral("accept"), QStringLiteral("Accepted “%1”").arg(v->ytTitle));
         recordVideo(*v);
-        setAside(v->path, true);
+        setAside(*m_recording, v->id, v->path, true);
     }
 
     // Whose video it is: the candidate named, or the one shown first.
@@ -1269,7 +1353,7 @@ void ImportManager::approveJob(qint64 videoId, qint64 trackId, const ImportSetti
         withdraw(*keeper, m_db->candidacies(*keeper));
 }
 
-void ImportManager::rejectJob(qint64 videoId, const QString &why, bool undoable, bool byJudge)
+void ImportManager::rejectJob(qint64 videoId, const QString &why, int step, bool byJudge)
 {
     std::optional<VideoInfo> v = m_db->video(videoId);
     if (!v || !v->review)
@@ -1284,8 +1368,8 @@ void ImportManager::rejectJob(qint64 videoId, const QString &why, bool undoable,
     // Kept so that it can be taken back: the rows as they are, and the
     // file, set aside instead of deleted.
     const auto keep = qScopeGuard([&] { endUndo(); });
-    if (undoable) {
-        beginUndo(QStringLiteral("reject"), QStringLiteral("Turned down “%1”").arg(v->ytTitle));
+    if (step > 0) {
+        beginUndo(step, QStringLiteral("reject"), QStringLiteral("Turned down “%1”").arg(v->ytTitle));
         recordVideo(*v);
         m_recording->changed = true;
     }
@@ -1780,11 +1864,29 @@ QSet<qint64> ImportManager::untrackedIds() const
     return m_db->untrackedVideoIds();
 }
 
-bool ImportManager::removeUntracked(const VideoInfo &v)
+bool ImportManager::removeUntracked(const VideoInfo &v, Undo *undo)
 {
-    m_db->removeAbsentTracksOf(v.id);
-    if (!m_db->removeVideoWithoutTracks(v.id))
+    {
+        const Database::Transaction atOnce(m_db);
+        if (!m_db->tracksForVideo(v.id).isEmpty())
+            return false;
+        const Database::ForgottenTracks tracks = m_db->takeAbsentTracksOf(v.id);
+        if (undo) {
+            undo->videos << v;
+            undo->deleted.insert(v.id);
+            undo->forgotten.insert(v.id, tracks);
+        }
+        if (!m_db->removeVideoWithoutTracks(v.id)) {
+            m_db->restoreForgottenTracks(tracks, v.id);
+            return false;
+        }
+    }
+    if (undo && !setVideoAside(*undo, v)) {
+        // It could not be taken back: better to have it stay.
+        qWarning().noquote() << "[library] not deleted, for it cannot be set aside:" << v.path;
+        putBack(*undo);
         return false;
+    }
     clearAway(v);
     emit videoRemoved(v.id);
     return true;
@@ -1903,6 +2005,18 @@ int ImportManager::deleteUntracked(QString *whyNot)
         ++deleted;
     }
     if (deleted > 0) {
+        // They are the next orphans deleted: the one before them can no
+        // longer be taken back either (G11).
+        std::unique_ptr<Undo> before;
+        {
+            QMutexLocker lock(&m_undoMutex);
+            if (m_undo && m_undo->verdict == QLatin1String("orphan"))
+                before = std::move(m_undo);
+        }
+        if (before) {
+            dropUndo(std::move(before));
+            emit undoChanged();
+        }
         qInfo("[library] deleted %d videos that no track in the music folders has", deleted);
         appendLog({{QStringLiteral("event"), QStringLiteral("untracked-deleted")}, {QStringLiteral("videos"), names}});
     }
@@ -1932,8 +2046,21 @@ bool ImportManager::deleteUntracked(qint64 videoId, QString *whyNot)
     if (!m_started || m_scanning)
         return false;
     const std::optional<VideoInfo> v = m_db->video(videoId);
-    if (!v || v->review || !m_db->untrackedVideoIds().contains(videoId) || !removeUntracked(*v))
+    if (!v || v->review || !m_db->untrackedVideoIds().contains(videoId))
         return false;
+    // (Here and now, not in turn after the verdicts being carried out: a
+    // scan must not begin in between.)
+    std::unique_ptr<Undo> undo;
+    if (m_keepsUndo) {
+        undo = std::make_unique<Undo>();
+        undo->step = ++m_undoSteps;
+        undo->verdict = QStringLiteral("orphan");
+        undo->label = QStringLiteral("Deleted “%1”").arg(v->title.isEmpty() ? v->ytTitle : v->title);
+    }
+    if (!removeUntracked(*v, undo.get()))
+        return false;
+    if (undo)
+        keepUndo(std::move(undo));
     qInfo().noquote() << QStringLiteral("[library] deleted “%1” (%2), whose tracks are gone").arg(v->title, v->ytTitle);
     appendLog({{QStringLiteral("event"), QStringLiteral("untracked-deleted")},
                {QStringLiteral("videos"), QJsonArray{QJsonObject{{QStringLiteral("ytId"), v->ytId}, {QStringLiteral("title"), v->title},
@@ -2000,12 +2127,15 @@ void ImportManager::subtitleVideos(const ImportSettings &cfg)
         // Deleted while they were fetched: none are left beside a file that
         // is gone. (Only those: the video is for whoever deletes it, and may
         // be on its way to where a verdict can be taken back from.)
+        // (Claimed: not while it is on its way back.)
+        claimVideo(v.ytId, true);
         const bool gone = m_db->lacksVideo(v.ytId);
         if (gone && !QFile::exists(v.path)) {
             for (const QString &sub : Subtitles::sidecars(v.path))
                 QFile::remove(sub);
             removeEmptyFolderOf(v);
         }
+        releaseVideo(v.ytId);
         if (gone)
             got = qMin(got, 0);
         if (m_cancel)
@@ -3103,7 +3233,7 @@ void ImportManager::onJobFinished(qint64 trackId)
     pump();
 }
 
-bool ImportManager::claimVideo(const QString &ytId)
+bool ImportManager::claimVideo(const QString &ytId, bool evenStopping)
 {
     // Two tracks can resolve to the same video (a single and its album cut);
     // the second waits for the first, then links to its result.
@@ -3115,7 +3245,7 @@ bool ImportManager::claimVideo(const QString &ytId)
                 return true;
             }
         }
-        if (m_cancel)
+        if (m_cancel && !evenStopping)
             return false;
         QThread::msleep(250);
     }

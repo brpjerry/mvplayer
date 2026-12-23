@@ -133,10 +133,11 @@ public:
     void rejectVideo(qint64 videoId, bool byJudge = false);
     // The last verdict can be taken back while what it deleted is set aside
     // in `.mvplayer/undo` (G10): the app's verdicts, not the headless
-    // importer's, and not those a channel gives. One step: the next verdict
-    // ends it, as does stopping. undoChanged says when there is one, or
-    // none; undoLabel names what it would take back. Carried out on the
-    // verdicts' thread: videoAdded and videoChanged say when.
+    // importer's, and not those a channel gives. So can the deletion of one
+    // orphan (G11). One step: the next verdict or orphan deleted ends it, as
+    // does stopping. undoChanged says when there is one, or none; undoLabel
+    // names what it would take back. Carried out on the verdicts' thread:
+    // videoAdded and videoChanged say when.
     void setKeepsUndo(bool on) { m_keepsUndo = on; }
     bool undoAvailable() const;
     QString undoLabel() const;
@@ -195,6 +196,7 @@ public:
     // The user's verdict on one of them, outside review: it stays in the
     // library for good, or it is deleted. Deleting waits for the folders to
     // be read (false until then): that settles whether its tracks are gone.
+    // In the app it can be taken back (undoVerdict).
     void keepUntracked(qint64 videoId);
     bool deleteUntracked(qint64 videoId, QString *whyNot = nullptr);
     // The music folders that were missing or empty when they were last read:
@@ -262,31 +264,51 @@ private:
     // What a verdict changed, as it was before: the video and the videos
     // deleted with it, their candidates, the import state of their tracks,
     // the uploads turned down, and the files it would have deleted (or
-    // rewritten), set aside.
+    // rewritten), set aside. Of an orphan deleted, its tracks as well.
     struct Undo {
-        QString verdict; // accept | reject
+        int step = 0;    // counted up as the user gives them
+        QString verdict; // accept | reject | orphan
         QString label;
         bool changed = false; // something was written: worth keeping
         QVector<VideoInfo> videos;
+        QSet<qint64> deleted; // which of them it deleted
         QHash<qint64, QVector<Database::CandidateRow>> candidates;
         QSet<qint64> trackKeys; // whose tracks are recorded
         QVector<Database::TrackState> tracks;
         QVector<QPair<TrackInfo, QString>> rejected; // track, YouTube id
-        QHash<QString, QString> files;               // where it was, where it is set aside
+        QHash<qint64, Database::ForgottenTracks> forgotten; // by their video
+        struct File {
+            qint64 videoId;
+            QString path, aside; // where it was, where it is set aside
+        };
+        QVector<File> files;
     };
     QString undoDir() const;
     // The verdict being carried out keeps a record while it is undoable.
-    void beginUndo(const QString &verdict, const QString &label);
+    void beginUndo(int step, const QString &verdict, const QString &label);
     void endUndo();
+    void keepUndo(std::unique_ptr<Undo> undo); // it is the last step now
     void recordVideo(const VideoInfo &v);  // the row, its candidates, its candidates' tracks
     bool recording() const;                // on the verdict's own thread
-    // Sets a file aside instead of deleting it; a copy of one about to be rewritten.
-    void setAside(const QString &path, bool copy);
+    // Sets a file of a video aside instead of deleting it; a copy of one
+    // about to be rewritten. True when it is there. setVideoAside: the video
+    // with what is kept beside it; false, and nothing is, when its file
+    // cannot be.
+    bool setAside(Undo &undo, qint64 videoId, const QString &path, bool copy);
+    bool setVideoAside(Undo &undo, const VideoInfo &v);
     void dropUndo(std::unique_ptr<Undo> undo); // its set-aside files go
+    void removeUndoDir(); // unless something is set aside there
     void undoJob(const Undo &undo);
+    // Everything recorded as it was, files and rows. For each video put
+    // back: the id it has now, and whether it had been deleted. Nothing at
+    // all when the file of the video that was judged cannot be put back: it
+    // is still set aside. The caller holds the videos' claims.
+    std::optional<QVector<QPair<qint64, bool>>> putBack(const Undo &undo);
     void enqueue(qint64 trackId);
-    // Deletes an untracked video with what is kept beside it.
-    bool removeUntracked(const VideoInfo &v); // unless a track has it by now
+    // Deletes an untracked video with what is kept beside it, unless a track
+    // has it by now. With `undo`, it is recorded there and set aside; one
+    // that cannot be stays.
+    bool removeUntracked(const VideoInfo &v, Undo *undo = nullptr);
     // Deletes a video's files, and its folder if that is left empty.
     void clearAway(const VideoInfo &v);
     void removeEmptyFolderOf(const VideoInfo &v);
@@ -328,9 +350,10 @@ private:
     bool measureCandidates(qint64 videoId, const ImportSettings &cfg);
     // `byChannel`: accepted because its channel was allowed, not by the
     // user's verdict on the video itself.
-    // `undoable`: the user's own verdict in the app, kept so it can be taken back.
-    void approveJob(qint64 videoId, qint64 trackId, const ImportSettings &cfg, bool byChannel = false, bool undoable = false, bool byJudge = false);
-    void rejectJob(qint64 videoId, const QString &why = QString(), bool undoable = false, bool byJudge = false);
+    // `step`: the user's own verdict in the app, kept so it can be taken
+    // back: which of their steps it is (Undo::step). 0: not kept.
+    void approveJob(qint64 videoId, qint64 trackId, const ImportSettings &cfg, bool byChannel = false, int step = 0, bool byJudge = false);
+    void rejectJob(qint64 videoId, const QString &why = QString(), int step = 0, bool byJudge = false);
     // A video under review judged from its file with its channel taken as an
     // artist's: the candidate whose own recording it is (the closest fit of
     // several), or why it still waits.
@@ -368,7 +391,9 @@ private:
     bool noteFailure(const QString &error);  // any thread; true when the queue is (now) paused
     void tripBreaker(const QString &reason);
     void appendLog(const QJsonObject &entry); // any thread
-    bool claimVideo(const QString &ytId);
+    // Waits until nothing else works on the upload. False when the importer
+    // stops first; with `evenStopping`, never: whoever has it lets go then.
+    bool claimVideo(const QString &ytId, bool evenStopping = false);
     void releaseVideo(const QString &ytId);
 
     Database *m_db;
@@ -415,8 +440,10 @@ private:
     QSet<QString> m_claimed; // YouTube ids being imported right now (guarded by m_mutex)
 
     bool m_keepsUndo = false;
+    int m_undoSteps = 0; // how many there were, this run (main thread)
     mutable QMutex m_undoMutex;
     std::unique_ptr<Undo> m_undo;      // the last verdict's (guarded by m_undoMutex)
+    QMutex m_asideMutex; // the folder of what is set aside: made and removed
     std::unique_ptr<Undo> m_recording; // the verdict being carried out, on its thread
     QThread *m_recordingThread = nullptr;
 

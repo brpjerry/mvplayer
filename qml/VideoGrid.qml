@@ -14,6 +14,8 @@ Item {
     // frame by frame with a slide (which laid the cards out afresh at
     // every width, twice a frame as the anchors caught up).
     property real room: width
+    // Kept free above the cards, for what is laid over the grid there.
+    property real inset: 0
 
     // row in App.videos
     signal activated(int row)
@@ -149,9 +151,9 @@ Item {
         onFitWidthChanged: if (visible && App.mode === "video") shownWidth = fitWidth
         onEnabledChanged: if (enabled && visible) shownWidth = fitWidth
         x: 18
-        y: 0
+        y: root.inset
         width: shownWidth
-        height: parent.height
+        height: parent.height - y
 
         // As many across as keep a card within the chosen width (Settings
         // → Appearance): the cards share the row and grow with it, and
@@ -425,8 +427,9 @@ Item {
     // takes the pointer and the wheel.
     ScrollRail {
         anchors.right: parent.right
+        y: grid.y
         width: 18
-        height: parent.height
+        height: grid.height
         view: grid
         wheel: root.wheel
     }

@@ -11,10 +11,14 @@
 #include <QPointer>
 #include <QProcess>
 #include <QSignalSpy>
+#include <QSqlDatabase>
+#include <QSqlQuery>
+#include <QSqlRecord>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 
+#include <csignal>
 #include <cstdio>
 #include <functional>
 #include <memory>
@@ -106,7 +110,8 @@ QString song(int pitch)
 // The account's audio and subtitles are offered for every video. What it is
 // asked for is noted there ("<video>.<listen|preview|video|offer|audio|subs>",
 // the second time with "-again" after it), is not answered while there is a
-// file of that name with "hold-" before it, and is refused with "refuse-".
+// file of that name with "hold-" before it (with "cling-" as well, it does not
+// end when told to either, only when killed), and is refused with "refuse-".
 class FakeSite
 {
 public:
@@ -127,6 +132,7 @@ public:
                        QStringLiteral("-c:a"), QStringLiteral("libopus"), file(QStringLiteral("site.opus"))});
     }
     bool hold(const QString &what) const { return touch(file(QStringLiteral("hold-") + what)); }
+    bool cling(const QString &what) const { return hold(what) && touch(file(QStringLiteral("cling-") + what)); }
     bool refuse(const QString &what) const { return touch(file(QStringLiteral("refuse-") + what)); }
     struct Upload {
         QString id, title, channel;
@@ -171,6 +177,8 @@ public:
         const QString what = video + (args.contains(QStringLiteral("-J")) ? QStringLiteral(".offer") : args.contains(QStringLiteral("--write-subs")) ? QStringLiteral(".subs")
                                       : name.startsWith(QLatin1String("audio.")) ? QStringLiteral(".listen") : name.startsWith(QLatin1String("preview.")) ? QStringLiteral(".preview") : name.startsWith(QLatin1String("video.")) ? QStringLiteral(".video")
                                                                                                                                                       : QStringLiteral(".audio"));
+        if (dir.exists(QStringLiteral("cling-") + what))
+            std::signal(SIGTERM, SIG_IGN);
         touch(dir.filePath(dir.exists(what) ? what + QStringLiteral("-again") : what));
         if (dir.exists(QStringLiteral("refuse-") + what)) {
             std::fputs("ERROR: HTTP Error 429: Too Many Requests\n", stderr);
@@ -335,6 +343,98 @@ class ImportManagerTest : public QObject
                 db->addCandidate(id, t, 0, 1, QString());
             db->setTrackResult(t.id, review ? QStringLiteral("review") : QStringLiteral("done"), review ? 0 : id, QString());
             return id;
+        }
+        // One in a folder of its own with everything that can be known of a
+        // video and kept beside it. (What is in the files is not looked at.)
+        qint64 giveWholeVideo(const QString &path, const QString &ytId)
+        {
+            const TrackInfo t = db->tracksByPath().value(path);
+            const QString base = mv + QStringLiteral("/The %1/%1 [%2]").arg(t.title, ytId);
+            VideoInfo v;
+            v.ytId = ytId;
+            v.ytTitle = QStringLiteral("Upload ") + ytId;
+            v.ytChannel = QStringLiteral("A channel");
+            v.ytChannelId = QStringLiteral("UC") + ytId;
+            v.ytChannelHandle = QStringLiteral("@channel");
+            v.ytChannelSubs = 7;
+            v.ytChannelVerified = true;
+            v.ytDate = QStringLiteral("2020-02-02");
+            v.ytDescription = QStringLiteral("About ") + ytId;
+            v.path = base + QStringLiteral(".mkv");
+            v.thumb = base + QStringLiteral(".jpg");
+            v.title = t.title;
+            v.artist = v.albumArtist = QStringLiteral("The ") + t.title;
+            v.album = QStringLiteral("Album");
+            v.genre = QStringLiteral("Pop");
+            v.year = 2020;
+            v.trackNo = 3;
+            v.tags = {{QStringLiteral("MOOD"), QStringLiteral("fine")}};
+            v.duration = 40;
+            v.width = 160;
+            v.height = 90;
+            v.fps = 25;
+            v.vcodec = QStringLiteral("h264");
+            v.audioSource = QStringLiteral("library");
+            v.audioDetail = QStringLiteral("FLAC");
+            v.ytAbr = 130;
+            v.ytStream = 1;
+            v.reviewStart = 7;
+            v.reviewEnd = 39;
+            v.spans = {{7, 40, 7}};
+            v.vouched = true;
+            v.addedAt = 1700000000;
+            if (t.id <= 0 || !QDir().mkpath(QFileInfo(v.path).absolutePath()))
+                return 0;
+            for (const char *kind : {".mkv", ".jpg", ".en.srt", ".ja.ass"}) {
+                QFile file(base + QLatin1String(kind));
+                if (!file.open(QIODevice::WriteOnly) || file.write(ytId.toUtf8() + kind) <= 0)
+                    return 0;
+            }
+            const qint64 id = db->insertVideo(v);
+            db->setTrackResult(t.id, QStringLiteral("done"), id, QStringLiteral("found"));
+            return id;
+        }
+        // Everything a table of the database holds, a line for each row.
+        QStringList rows(const QString &table) const
+        {
+            QStringList out;
+            {
+                QSqlDatabase look = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("look"));
+                look.setDatabaseName(QDir(ImportManager::dataDir(mv)).filePath(QStringLiteral("library.db")));
+                look.open();
+                QSqlQuery q(QStringLiteral("SELECT * FROM %1 ORDER BY id").arg(table), look);
+                while (q.next()) {
+                    QStringList row;
+                    for (int i = 0; i < q.record().count(); ++i)
+                        row << q.record().fieldName(i) + (q.isNull(i) ? QStringLiteral(" is null") : QLatin1Char('=') + q.value(i).toString());
+                    out << row.join(QStringLiteral(", "));
+                }
+            }
+            QSqlDatabase::removeDatabase(QStringLiteral("look"));
+            return out;
+        }
+        // What is in the MV folder, by its path there, without the app's own.
+        QMap<QString, QByteArray> files() const
+        {
+            QMap<QString, QByteArray> out;
+            QDirIterator it(mv, QDir::Files, QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                QFile file(it.next());
+                const QString name = QDir(mv).relativeFilePath(file.fileName());
+                if (!name.startsWith(QLatin1Char('.')) && file.open(QIODevice::ReadOnly))
+                    out.insert(name, file.readAll());
+            }
+            return out;
+        }
+        QString asideFolder() const { return ImportManager::dataDir(mv) + QStringLiteral("/undo"); }
+        qsizetype asideFiles() const { return QDir(asideFolder()).entryList(QDir::Files).size(); }
+        // Takes the last step back, and waits until that is done.
+        bool undo()
+        {
+            if (!importer->undoAvailable())
+                return false;
+            importer->undoVerdict();
+            return QTest::qWaitFor([this] { return !importer->settling(); }, 30000);
         }
         // The video of a track of the library, with the audio of `pitch` as
         // YouTube's and, `own`, the track's own before it.
@@ -1127,6 +1227,380 @@ private slots:
         QVERIFY(v && v->ytId == QLatin1String("up") && !lib.db->video(old));
         QCOMPARE(v->audioSource, QStringLiteral("youtube"));
         QCOMPARE(probed(v->path, QStringLiteral("stream=codec_name"), QStringLiteral("a")), QStringLiteral("opus"));
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // An orphan deleted in the app and taken back (G11) is as it was: its
+    // row, its files with what is kept beside them, and what is remembered
+    // of its tracks, which have it again when their files are back.
+    void orphanTakenBack()
+    {
+        Library lib;
+        const QString one = lib.music + QStringLiteral("/A/one.wav"), copy = lib.music + QStringLiteral("/B/copy.wav"), two = lib.music + QStringLiteral("/A/two.wav");
+        QVERIFY(writeSong(one) && writeSong(copy) && writeSong(two));
+        lib.importer->setSettings(lib.settings());
+        lib.importer->setKeepsUndo(true);
+        QVERIFY(lib.settle());
+        const TrackInfo t = lib.db->tracksByPath().value(one), t2 = lib.db->tracksByPath().value(copy);
+        lib.db->setRecording(t.id, 5);
+        lib.db->setRecording(t2.id, 5);
+        lib.db->setFingerprint(t.id, QByteArrayLiteral("a print"), t.size);
+        lib.db->rejectVideoFor(lib.db->tracksByPath().value(one), QStringLiteral("no"));
+        const qint64 orphan = lib.giveWholeVideo(one, QStringLiteral("one")), other = lib.giveWholeVideo(two, QStringLiteral("two"));
+        QVERIFY(orphan > 0 && other > 0);
+        QVERIFY(QFile::remove(one) && QFile::remove(copy));
+        QVERIFY(lib.settle());
+        QCOMPARE(lib.importer->untrackedIds(), QSet<qint64>{orphan});
+        const QStringList videos = lib.rows(QStringLiteral("videos")), tracks = lib.rows(QStringLiteral("tracks"));
+        const QMap<QString, QByteArray> files = lib.files();
+        QCOMPARE(files.size(), 8);
+
+        QVERIFY(!lib.importer->undoAvailable());
+        for (int again = 0; again < 2; ++again) {
+            QVERIFY(lib.importer->deleteUntracked(orphan));
+            QCOMPARE(lib.rows(QStringLiteral("videos")), videos.mid(1));
+            QCOMPARE(lib.rows(QStringLiteral("tracks")).size(), 1);
+            QCOMPARE(lib.files().size(), 4);
+            QVERIFY(!QFile::exists(lib.mv + QStringLiteral("/The one")));
+            QCOMPARE(lib.asideFiles(), 4);
+            QVERIFY(lib.importer->undoLabel().contains(QStringLiteral("“one”")));
+
+            QSignalSpy added(lib.importer.get(), &ImportManager::videoAdded);
+            QVERIFY(lib.undo());
+            QCOMPARE(added.size(), 1);
+            QCOMPARE(added.first().first().toLongLong(), orphan);
+            QCOMPARE(lib.rows(QStringLiteral("videos")), videos);
+            QCOMPARE(lib.rows(QStringLiteral("tracks")), tracks);
+            QCOMPARE(lib.files(), files);
+            QVERIFY(!lib.importer->undoAvailable() && !QFile::exists(lib.asideFolder()));
+            QCOMPARE(lib.importer->untrackedIds(), QSet<qint64>{orphan});
+        }
+
+        QVERIFY(writeSong(one) && writeSong(copy));
+        QVERIFY(lib.settle());
+        QVERIFY(lib.videoOf(one) && lib.videoOf(one)->id == orphan && lib.videoOf(copy) && lib.videoOf(copy)->id == orphan);
+        QVERIFY(lib.importer->untrackedIds().isEmpty());
+    }
+
+    // Bugs caught: 1, False positives: 0
+    // One step: whatever the user does next that ends it, the files set
+    // aside go for good, and only the next step can be taken back. Nothing
+    // is set aside where nobody can take it back.
+    void orphanPastTakingBack_data()
+    {
+        QTest::addColumn<QString>("next");
+        QTest::addColumn<int>("aside"); // files set aside after it
+        QTest::newRow("another orphan is deleted") << QStringLiteral("orphan") << 4;
+        QTest::newRow("a video under review is turned down") << QStringLiteral("reject") << 4;
+        QTest::newRow("a video under review is accepted") << QStringLiteral("accept") << 1;
+        QTest::newRow("all orphans are deleted") << QStringLiteral("all") << 0;
+        QTest::newRow("the app closes") << QStringLiteral("close") << 0;
+        QTest::newRow("the headless importer") << QStringLiteral("headless") << 0;
+        // It ends nothing, for it deletes nothing.
+        QTest::newRow("another orphan is kept") << QStringLiteral("keep") << 4;
+    }
+    void orphanPastTakingBack()
+    {
+        QFETCH(QString, next);
+        QFETCH(int, aside);
+        Library lib;
+        const QString one = lib.music + QStringLiteral("/A/one.wav"), two = lib.music + QStringLiteral("/A/two.wav"), three = lib.music + QStringLiteral("/A/three.wav");
+        QVERIFY(writeSong(one) && writeSong(two) && writeSong(three));
+        lib.importer->setSettings(lib.settings());
+        lib.importer->setKeepsUndo(next != QLatin1String("headless"));
+        QVERIFY(lib.settle());
+        const qint64 v1 = lib.giveWholeVideo(one, QStringLiteral("one")), v2 = lib.giveWholeVideo(two, QStringLiteral("two")), v3 = lib.giveWholeVideo(three, QStringLiteral("three"));
+        QVERIFY(v1 > 0 && v2 > 0 && v3 > 0 && lib.putUnderReview(v3, three, 0));
+        QVERIFY(QFile::remove(one) && QFile::remove(two));
+        QVERIFY(lib.settle());
+        QCOMPARE(lib.importer->untrackedIds(), QSet<qint64>({v1, v2}));
+
+        QVERIFY(lib.importer->deleteUntracked(v1));
+        QCOMPARE(lib.importer->undoAvailable(), next != QLatin1String("headless"));
+        qint64 taken = 0;
+        if (next == QLatin1String("orphan")) {
+            QVERIFY(lib.importer->deleteUntracked(v2));
+            taken = v2;
+        } else if (next == QLatin1String("reject") || next == QLatin1String("accept")) {
+            // (The file is no video to take an audio out of: it is asked for
+            // with none, so that it is accepted as it is.)
+            if (next == QLatin1String("reject"))
+                lib.importer->rejectVideo(v3);
+            else {
+                lib.db->clearCandidates(v3);
+                lib.importer->approveVideo(v3);
+            }
+            QTRY_VERIFY(!lib.importer->settling());
+            taken = v3;
+        } else if (next == QLatin1String("all")) {
+            QCOMPARE(lib.importer->deleteUntracked(), 1);
+        } else if (next == QLatin1String("close")) {
+            lib.importer->stop();
+        } else if (next == QLatin1String("keep")) {
+            lib.importer->keepUntracked(v2);
+            taken = v1;
+        }
+        QCOMPARE(lib.asideFiles(), aside);
+        QCOMPARE(lib.importer->undoAvailable(), taken > 0);
+        QCOMPARE(QFile::exists(lib.asideFolder()), taken > 0);
+        QVERIFY(!QFile::exists(lib.mv + QStringLiteral("/The one")));
+        if (taken <= 0)
+            return;
+
+        QVERIFY(lib.undo());
+        QCOMPARE(bool(lib.db->video(v1)), taken == v1);
+        QCOMPARE(lib.db->video(v3)->review, true);
+        QCOMPARE(lib.files().size(), taken == v1 ? 12 : 8);
+        QVERIFY(!lib.importer->undoAvailable() && !QFile::exists(lib.asideFolder()));
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // Between ✗ and Undo the library moves on. The track comes back: the
+    // video is an orphan all the same, and the file is one track.
+    void orphanTakenBackAfterItsTrackIsBack()
+    {
+        Library lib;
+        const QString one = lib.music + QStringLiteral("/A/one.wav");
+        QVERIFY(writeSong(one) && writeSong(lib.music + QStringLiteral("/A/another.wav")));
+        lib.importer->setSettings(lib.settings());
+        lib.importer->setKeepsUndo(true);
+        QVERIFY(lib.settle());
+        const qint64 orphan = lib.giveWholeVideo(one, QStringLiteral("one"));
+        const QMap<QString, QByteArray> files = lib.files();
+        QVERIFY(orphan > 0 && QFile::remove(one));
+        QVERIFY(lib.settle());
+        QVERIFY(lib.importer->deleteUntracked(orphan));
+        QVERIFY(writeSong(one));
+        QVERIFY(lib.settle());
+        QVERIFY(!lib.absent(one) && !lib.videoOf(one));
+        const QStringList tracks = lib.rows(QStringLiteral("tracks"));
+
+        QVERIFY(lib.undo());
+        QCOMPARE(lib.importer->untrackedIds(), QSet<qint64>{orphan});
+        QCOMPARE(lib.files(), files);
+        QCOMPARE(lib.rows(QStringLiteral("tracks")), tracks);
+        // A scan changes nothing about that, and it can be deleted again.
+        QVERIFY(lib.settle());
+        QCOMPARE(lib.rows(QStringLiteral("tracks")), tracks);
+        QVERIFY(lib.importer->deleteUntracked(orphan));
+        QVERIFY(lib.files().isEmpty() && lib.rows(QStringLiteral("videos")).isEmpty());
+        QCOMPARE(lib.rows(QStringLiteral("tracks")), tracks);
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // The numbers of the video, its track and the track's recording have
+    // gone to others by the time it is taken back: those stay as they are.
+    void orphanTakenBackAfterItsNumbersWereGivenOut()
+    {
+        Library lib;
+        const QString one = lib.music + QStringLiteral("/A/one.wav"), two = lib.music + QStringLiteral("/A/two.wav");
+        QVERIFY(writeSong(lib.music + QStringLiteral("/A/another.wav")));
+        lib.importer->setSettings(lib.settings());
+        lib.importer->setKeepsUndo(true);
+        QVERIFY(lib.settle());
+        QVERIFY(writeSong(one)); // (after the other: the number it has is the next to be given out again)
+        QVERIFY(lib.settle());
+        const TrackInfo was = lib.db->tracksByPath().value(one);
+        lib.db->setRecording(was.id, lib.db->newRecording());
+        lib.db->rejectVideoFor(lib.db->tracksByPath().value(one), QStringLiteral("no"));
+        const qint64 orphan = lib.giveWholeVideo(one, QStringLiteral("one"));
+        QVERIFY(orphan > 0 && QFile::remove(one));
+        QVERIFY(lib.settle());
+        QVERIFY(lib.importer->deleteUntracked(orphan));
+
+        QVERIFY(writeSong(two));
+        QVERIFY(lib.settle());
+        TrackInfo stranger = lib.db->tracksByPath().value(two);
+        lib.db->setRecording(stranger.id, lib.db->newRecording());
+        const qint64 video = lib.giveWholeVideo(two, QStringLiteral("two"));
+        stranger = lib.db->tracksByPath().value(two);
+        QVERIFY(video == orphan && stranger.id == was.id && stranger.recording == 1);
+        const QStringList videos = lib.rows(QStringLiteral("videos")), tracks = lib.rows(QStringLiteral("tracks"));
+
+        QVERIFY(lib.undo());
+        QCOMPARE(lib.rows(QStringLiteral("videos")).mid(0, videos.size()), videos);
+        QCOMPARE(lib.rows(QStringLiteral("tracks")).mid(0, tracks.size()), tracks);
+        QCOMPARE(lib.files().size(), 8);
+        const std::optional<VideoInfo> back = lib.db->videoByYtId(QStringLiteral("one"));
+        QVERIFY(back && back->id != video);
+        QCOMPARE(lib.importer->untrackedIds(), QSet<qint64>{back->id});
+        const TrackInfo gone = lib.db->tracksByPath().value(one);
+        QVERIFY(gone.absent && gone.id != stranger.id && gone.recording != stranger.recording && gone.videoId == back->id);
+        QVERIFY(lib.db->videoRejectedFor(gone, QStringLiteral("no")));
+        QVERIFY(writeSong(one));
+        QVERIFY(lib.settle());
+        QVERIFY(lib.videoOf(one) && lib.videoOf(one)->id == back->id && lib.videoOf(two)->id == video);
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // A track is given the upload again while the orphan can still be taken
+    // back: downloaded again where Undo comes too late, and taken from the
+    // orphans where it does not. Either way there is one video of it.
+    void orphanWhoseUploadIsWantedAgain_data()
+    {
+        QTest::addColumn<bool>("late");
+        QTest::newRow("Undo while it is brought in") << true;
+        QTest::newRow("Undo before it is looked for") << false;
+    }
+    void orphanWhoseUploadIsWantedAgain()
+    {
+        QFETCH(bool, late);
+        qputenv("MVPLAYER_NO_MUSICBRAINZ", "1");
+        qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
+        const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_NO_MUSICBRAINZ"); qunsetenv("MVPLAYER_MIN_TRACK_SECS"); });
+        Library lib;
+        const FakeSite site(lib.tmp.filePath(QStringLiteral("site")));
+        const QString look = lib.music + QStringLiteral("/look"), gone = lib.music + QStringLiteral("/other/gone.flac"), five = look + QStringLiteral("/five.flac");
+        QVERIFY(writeFlac(gone, 262, QStringLiteral("Five"), QStringLiteral("Dee"), QStringLiteral("Live")));
+        QVERIFY(writeSong(lib.music + QStringLiteral("/other/stays.wav")));
+        ImportSettings settings = lib.settings();
+        settings.musicDirs = {look};
+        settings.skipStillImages = false;
+        QVERIFY(QDir().mkpath(look));
+        lib.importer->setSettings(settings);
+        lib.importer->setKeepsUndo(true);
+        QVERIFY(lib.settle());
+        const qint64 orphan = lib.giveMusicVideo(gone, QStringLiteral("up"), 262, false);
+        QVERIFY(orphan > 0 && QFile::remove(gone));
+        QVERIFY(lib.settle());
+        QCOMPARE(lib.importer->untrackedIds(), QSet<qint64>{orphan});
+        QVERIFY(site.offer({QStringLiteral("up")}, 262));
+        QVERIFY(lib.importer->deleteUntracked(orphan));
+
+        if (!late)
+            QVERIFY(lib.undo());
+        // Another file of the song, under other tags: not the track that left.
+        QVERIFY(site.hold(QStringLiteral("up.video")));
+        QVERIFY(writeFlac(five, 262, QStringLiteral("Five"), QStringLiteral("Dee"), QStringLiteral("Single")));
+        QSignalSpy idle(lib.importer.get(), &ImportManager::idle);
+        lib.importer->rescan();
+        if (late) {
+            QTRY_VERIFY_WITH_TIMEOUT(site.asked(QStringLiteral("up.video")), 30000);
+            lib.importer->undoVerdict();
+            QTest::qWait(300); // (it waits for the import, which holds the upload)
+            QVERIFY(lib.importer->settling() && lib.rows(QStringLiteral("videos")).isEmpty());
+        }
+        QVERIFY(site.release(QStringLiteral("up.video")));
+        QVERIFY(idle.wait(60000));
+        QTRY_VERIFY(!lib.importer->settling());
+
+        QCOMPARE(site.asked(QStringLiteral("up.video")), late);
+        QCOMPARE(lib.rows(QStringLiteral("videos")).size(), 1);
+        const std::optional<VideoInfo> v = lib.videoOf(five);
+        QVERIFY(v && v->ytId == QLatin1String("up"));
+        QVERIFY(lib.importer->untrackedIds().isEmpty());
+        QStringList videos;
+        for (const QString &name : lib.files().keys()) {
+            if (name.endsWith(QLatin1String(".mkv")))
+                videos << name;
+        }
+        QCOMPARE(videos, QStringList{QDir(lib.mv).relativeFilePath(v->path)});
+        QVERIFY(!lib.importer->undoAvailable() && !QFile::exists(lib.asideFolder()));
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // An orphan is deleted at once, also while a verdict given before it is
+    // still being carried out: it is the last step, and the one taken back.
+    void orphanDeletedDuringAVerdict()
+    {
+        Library lib;
+        const QString one = lib.music + QStringLiteral("/A/one.wav"), two = lib.music + QStringLiteral("/A/two.wav");
+        QVERIFY(writeSong(one) && writeSong(two));
+        lib.importer->setSettings(lib.settings());
+        lib.importer->setKeepsUndo(true);
+        QVERIFY(lib.settle());
+        const qint64 orphan = lib.giveWholeVideo(one, QStringLiteral("one")), judged = lib.giveRealVideo(two, QStringLiteral("two"), true);
+        QVERIFY(orphan > 0 && judged > 0 && QFile::remove(one));
+        QVERIFY(lib.settle());
+
+        lib.importer->approveVideo(judged); // (its file is written anew, which takes a moment)
+        QVERIFY(lib.importer->deleteUntracked(orphan));
+        QVERIFY(!lib.db->video(orphan));
+        QTRY_VERIFY_WITH_TIMEOUT(!lib.importer->settling(), 30000);
+        QVERIFY(!lib.db->video(judged)->review);
+        QVERIFY(lib.importer->undoLabel().contains(QStringLiteral("“one”")));
+        QCOMPARE(lib.asideFiles(), 4);
+        QVERIFY(lib.undo());
+        QVERIFY(lib.db->video(orphan) && lib.hasFile(orphan) && !lib.db->video(judged)->review);
+        QVERIFY(!QFile::exists(lib.asideFolder()));
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // Undo waits while something else works on the upload. The app closing
+    // meanwhile does not lose the video.
+    void orphanTakenBackAsTheAppCloses()
+    {
+        Library lib;
+        const FakeSite site(lib.tmp.filePath(QStringLiteral("site")));
+        QVERIFY(site.ready());
+        const QString one = lib.music + QStringLiteral("/A/one.wav");
+        QVERIFY(writeSong(one) && writeSong(lib.music + QStringLiteral("/A/another.wav")));
+        QFile cookies(lib.tmp.filePath(QStringLiteral("cookies.txt")));
+        QVERIFY(cookies.open(QIODevice::WriteOnly) && cookies.write("# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t0\tSID\ttest\n") > 0);
+        cookies.close();
+        ImportSettings settings = lib.settings();
+        settings.cookiesFile = cookies.fileName();
+        lib.importer->setSettings(settings);
+        lib.importer->setKeepsUndo(true);
+        QVERIFY(lib.settle());
+        const qint64 orphan = lib.giveWholeVideo(one, QStringLiteral("one"));
+        const QMap<QString, QByteArray> files = lib.files();
+        QVERIFY(orphan > 0 && QFile::remove(one));
+        QVERIFY(lib.settle());
+
+        QVERIFY(site.cling(QStringLiteral("one.audio")));
+        lib.importer->checkQuality();
+        QTRY_VERIFY_WITH_TIMEOUT(site.asked(QStringLiteral("one.audio")), 30000);
+        QVERIFY(lib.importer->deleteUntracked(orphan));
+        lib.importer->undoVerdict();
+        QTest::qWait(300);
+        QVERIFY(lib.importer->settling() && !lib.db->video(orphan));
+        lib.importer->stop();
+        QVERIFY(lib.db->video(orphan).has_value());
+        QCOMPARE(lib.files(), files);
+        QVERIFY(!QFile::exists(lib.asideFolder()));
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // A file that cannot be moved is not lost: the video stays where ✗
+    // cannot set it aside, and Undo stays where it cannot put it back.
+    void orphanWhoseFilesCannotBeMoved()
+    {
+        Library lib;
+        const QString one = lib.music + QStringLiteral("/A/one.wav");
+        QVERIFY(writeSong(one) && writeSong(lib.music + QStringLiteral("/A/another.wav")));
+        lib.importer->setSettings(lib.settings());
+        lib.importer->setKeepsUndo(true);
+        QVERIFY(lib.settle());
+        const qint64 orphan = lib.giveWholeVideo(one, QStringLiteral("one"));
+        QVERIFY(orphan > 0 && QFile::remove(one));
+        QVERIFY(lib.settle());
+        const QStringList videos = lib.rows(QStringLiteral("videos")), tracks = lib.rows(QStringLiteral("tracks"));
+        const QMap<QString, QByteArray> files = lib.files();
+
+        // (A file where a folder would have to be.)
+        QFile inTheWay(lib.asideFolder());
+        QVERIFY(inTheWay.open(QIODevice::WriteOnly));
+        inTheWay.close();
+        QVERIFY(!lib.importer->deleteUntracked(orphan) && !lib.importer->undoAvailable());
+        QCOMPARE(lib.rows(QStringLiteral("videos")), videos);
+        QCOMPARE(lib.rows(QStringLiteral("tracks")), tracks);
+        QCOMPARE(lib.files(), files);
+        QVERIFY(inTheWay.remove());
+
+        QVERIFY(lib.importer->deleteUntracked(orphan));
+        inTheWay.setFileName(lib.mv + QStringLiteral("/The one"));
+        QVERIFY(inTheWay.open(QIODevice::WriteOnly));
+        inTheWay.close();
+        QVERIFY(lib.undo());
+        QVERIFY(!lib.db->video(orphan) && lib.importer->undoAvailable());
+        QCOMPARE(lib.asideFiles(), 4);
+        QVERIFY(inTheWay.remove());
+        QVERIFY(lib.undo());
+        QCOMPARE(lib.rows(QStringLiteral("videos")), videos);
+        QCOMPARE(lib.rows(QStringLiteral("tracks")), tracks);
+        QCOMPARE(lib.files(), files);
+        QVERIFY(!lib.importer->undoAvailable());
     }
 };
 

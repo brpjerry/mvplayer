@@ -40,6 +40,12 @@ Item {
     signal allowChannelRequested()
     signal denyChannelRequested()
 
+    // Where one of the two buttons is in the window, for a click on it (tests).
+    function buttonCenter(accept) {
+        const b = verdicts.itemAt(accept ? 0 : 1)
+        return b.mapToItem(null, b.width / 2, b.height / 2)
+    }
+
     // The judge's advice: how sure it is, in the colour of its answer.
     Rectangle {
         id: adviceBadge
@@ -136,6 +142,7 @@ Item {
         y: 8
         spacing: 6
         Repeater {
+            id: verdicts
             model: [
                 { accept: true, icon: Icons.check, tint: "#3fbf7f" },
                 { accept: false, icon: Icons.close, tint: "#ff5d5d" }
