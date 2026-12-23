@@ -60,8 +60,8 @@ def check(name, got, wanted):
 def mouse(what, row, keys=""):
     where = "card %s %d" % (what, row)
     before, at = None, player(where)
-    deadline = time.time() + 5
-    while at != before and time.time() < deadline:
+    deadline = time.time() + 10
+    while (at != before or at == "not on show") and time.time() < deadline:
         time.sleep(0.2)
         before, at = at, player(where)
     player("click %s %s" % (at, keys))
@@ -113,6 +113,10 @@ def check_albums():
     check("albums: with its start filtered away, Shift+click picks the one", album("D", "shift"), "D")
     player("search")
     check("albums: which is the start from then on", album("B", "shift"), "BCD")
+    player("search Cal")  # of album E
+    check("albums: with Ctrl as well, the one is added to the rest", album("E", "ctrl+shift"), "BCDE")
+    player("search")
+    check("albums: and is the start in its turn", album("D", "shift"), "DE")
 
     # A plain click plays, and lets the picks and the start of the range go.
     check("albums: a plain click lets them go", album("A", "plain"), "")
@@ -243,13 +247,14 @@ def check_videos():
     # The player lies over the card of the video that plays.
     player("back")
     s = player.wait(lambda s: s["expand"] == 0 and s["anchor"] and not s["loading"], 20)
+    check("videos: the player is back on its card", (s["expand"], s["anchor"] is not None, s["loading"]), (0, True, False))
     click("Song 3", "ctrl")
     mouse("video", 0, "shift")
     check("videos: Shift+click on the one that plays picks up to it", (video_picks(), player.state()["view"]), ([1, 3], "grid"))
     mouse("video", 0, "ctrl")
     check("videos: Ctrl+click lets it go again", (video_picks(), player.state()["view"]), ([3], "grid"))
     mouse("video", 0)
-    check("videos: and a plain click brings the player back", player.state()["view"], "player")
+    check("videos: and a plain click lets go and brings the player back", (video_picks(), player.state()["view"]), ([], "player"))
     player("back")
 
     # Videos play on in the queue across the mode switch: no tracks to pick.

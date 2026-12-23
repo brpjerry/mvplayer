@@ -795,8 +795,8 @@ ApplicationWindow {
             // The grid occupies the same rectangle, so its coordinates carry over.
             anchorRect: grid.currentThumbRect
             anchorAvailable: grid.currentThumbAvailable && grid.visible && grid.enabled
-            picked: player.current !== null && player.current.kind !== "track" && grid.isSelected(player.current.videoId)
-            onExpandRequested: window.showPlayer()
+            picked: grid.isSelected(grid.currentVideoId)
+            onExpandRequested: { grid.clearSelection(); window.showPlayer() } // a plain click on the card, as far as the picks go
             onCloseRequested: player.stop()
             onReviewApproved: window.approveVideo(player.current.videoId)
             onReviewRejected: window.rejectVideo(player.current.videoId)

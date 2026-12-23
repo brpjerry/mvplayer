@@ -540,19 +540,6 @@ Item {
             }
         }
 
-        // The card's tick, which the video covers.
-        Item {
-            visible: root.collapsed
-            anchors.left: parent.left
-            anchors.top: parent.top
-            anchors.margins: 8 / box.k
-            width: 24
-            height: 24
-            transformOrigin: Item.TopLeft
-            scale: 1 / box.k
-            PickTick { shown: root.picked }
-        }
-
         MouseArea {
             id: boxMouse
             anchors.fill: parent
@@ -634,6 +621,14 @@ Item {
         onRejected: root.reviewRejected()
         onAllowChannelRequested: root.reviewChannelRequested(true)
         onDenyChannelRequested: root.reviewChannelRequested(false)
+    }
+
+    // The thumbnail's tick is underneath as well.
+    PickTick {
+        x: root.restRect.x + 8
+        y: root.restRect.y + 8
+        shown: root.picked
+        visible: opacity > 0 && root.collapsed && box.enabled
     }
 
     // Pause / play flash in the middle of the video
