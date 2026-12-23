@@ -17,6 +17,7 @@
 #include <QVariant>
 
 #include <atomic>
+#include <functional>
 #include <memory>
 
 struct ImportSettings {
@@ -290,13 +291,17 @@ private:
     void beginUndo(int step, const QString &verdict, const QString &label);
     void endUndo();
     void keepUndo(std::unique_ptr<Undo> undo); // unless there was a later step
-    void recordVideo(const VideoInfo &v);  // the row, its candidates, its candidates' tracks
+    bool recordVideo(const VideoInfo &v);  // the row, its candidates, its candidates' tracks; false when it is recorded already
     bool recording() const;                // on the verdict's own thread
     // Sets a file of a video aside instead of deleting it; a copy of one
     // about to be rewritten. True when it is there. setVideoAside: the video
     // with what is kept beside it; false when some of it is still there.
     bool setAside(Undo &undo, qint64 videoId, const QString &path, bool copy);
     bool putAside(const QString &path, const QString &aside, bool copy); // the file alone; `aside` is in undoDir
+    // A copy of a file about to be rewritten, until the library has what is
+    // new about it; empty where there can be none. dropCopy: no longer needed.
+    QString copyAside(const VideoInfo &v);
+    void dropCopy(const QString &copy);
     bool setVideoAside(Undo &undo, const VideoInfo &v);
     void dropUndo(std::unique_ptr<Undo> undo); // its set-aside files go
     void removeUndoDir(); // unless something is set aside there
@@ -345,11 +350,10 @@ private:
     void withdraw(const TrackInfo &track, const QVector<VideoInfo> &from);
     // A video has left the review queue, accepted for `keeper` or deleted:
     // the tracks that were its candidates wait on what else they are
-    // candidates of; one with nothing left has no video. As one change, for
-    // no track is to be seen waiting for review with nothing to wait on:
-    // whether it was saved. releaseCandidateRows: as part of a transaction.
-    bool releaseCandidates(qint64 videoId, const QVector<Database::Candidate> &were, const TrackInfo *keeper, const QString &why);
-    void releaseCandidateRows(qint64 videoId, const QVector<Database::Candidate> &were, const TrackInfo *keeper, const QString &why);
+    // candidates of; one with nothing left has no video. Part of a
+    // transaction, for no track is to be seen waiting for review with
+    // nothing to wait on.
+    void releaseCandidates(qint64 videoId, const QVector<Database::Candidate> &were, const TrackInfo *keeper, const QString &why);
     // The track becomes one more candidate of a video under review; where it
     // is the better audio, its audio is put in the file beside the others'.
     // `align`: the track against the upload's own audio. Call with the
@@ -384,13 +388,16 @@ private:
     void onJobFinished(qint64 trackId);
     void runJob(qint64 trackId, const ImportSettings &cfg);
     // Rebuilds a video's file with the track's audio as its main audio.
-    bool keepYoutubeAudio(const VideoInfo &video, const TrackInfo &track, QString *error);
+    // `also`: what else is written with it, as one change. Where that cannot
+    // be saved, the file is as it was, and the error is kNotSaved.
+    bool keepYoutubeAudio(const VideoInfo &video, const TrackInfo &track, QString *error, const std::function<void()> &also = {});
     bool putLibraryAudioIn(const VideoInfo &video, const TrackInfo &track, const AudioAlign::Result &align,
-                           const ImportSettings &cfg, QString *error, bool review = false);
+                           const ImportSettings &cfg, QString *error, bool review = false, const std::function<void()> &also = {});
+    bool saveRebuilt(const VideoInfo &v, const QString &before, const std::function<void()> &also, QString *error);
     // A video of the library becomes this track's: it plays the track's audio
     // (`own`) or YouTube's, and is listed under the track. Its claim is held.
     bool giveVideoTo(const VideoInfo &video, const TrackInfo &track, const AudioAlign::Result &align, bool own,
-                     const ImportSettings &cfg, QString *error);
+                     const ImportSettings &cfg, QString *error, const std::function<void()> &also = {});
     // What was built for an upload goes, unless the library has it as a video.
     void dropOutput(const QString &ytId, const QString &file, const QString &thumb);
     void upgradeVideos(const ImportSettings &cfg);

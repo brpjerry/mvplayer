@@ -89,6 +89,9 @@ public:
     // that has been taken note of.
     QString saveError() const;
     void clearSaveError();
+    // Why the first of them was not, whatever has been saved since: for a
+    // run that ends with a verdict on all of it.
+    QString firstSaveError() const;
     void addCandidate(qint64 videoId, const TrackInfo &track, int stream, double fit, const QString &audioDetail,
                       const QVector<AudioSpan> &spans = {});
     void removeCandidate(qint64 videoId, const TrackInfo &track);
@@ -339,5 +342,5 @@ private:
     QString m_file;
     QString m_mvDir;
     mutable QMutex m_saveMutex;
-    QString m_saveError; // (guarded by m_saveMutex)
+    QString m_saveError, m_firstSaveError; // (guarded by m_saveMutex)
 };

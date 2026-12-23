@@ -1355,6 +1355,8 @@ void Database::Transaction::end(bool save)
     if (save || failed()) {
         QMutexLocker lock(&m_db->m_saveMutex);
         m_db->m_saveError = m_error;
+        if (m_db->m_firstSaveError.isEmpty())
+            m_db->m_firstSaveError = m_error;
     }
 }
 
@@ -1362,6 +1364,12 @@ QString Database::saveError() const
 {
     QMutexLocker lock(&m_saveMutex);
     return m_saveError;
+}
+
+QString Database::firstSaveError() const
+{
+    QMutexLocker lock(&m_saveMutex);
+    return m_firstSaveError;
 }
 
 void Database::clearSaveError()

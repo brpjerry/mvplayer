@@ -262,6 +262,7 @@ private slots:
                 m_db->rejectVideoFor(track, QStringLiteral("three"));
             }
             QVERIFY(!has("three") && m_db->saveError().isEmpty());
+            QVERIFY(!m_db->firstSaveError().isEmpty());
             QVERIFY(q.exec(QStringLiteral("DELETE FROM rejected_videos")));
             QVERIFY(q.exec(QStringLiteral("DROP TRIGGER IF EXISTS fault")));
             QVERIFY(q.exec(QStringLiteral("DROP TABLE IF EXISTS unsaved")) && q.exec(QStringLiteral("DROP TABLE IF EXISTS nowhere")));

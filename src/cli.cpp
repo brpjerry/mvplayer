@@ -568,8 +568,8 @@ int main(int argc, char **argv)
                 rc = 1;
             }
         }
-        if (const QString why = db.saveError(); !why.isEmpty()) {
-            out << "error: the library could not be saved (" << why << "), so the last change was not made" << Qt::endl;
+        if (const QString why = db.firstSaveError(); !why.isEmpty()) {
+            out << "error: the library could not be saved (" << why << "), so not every change was made" << Qt::endl;
             rc = 1;
         }
         const QHash<QString, int> c = db.trackStateCounts();

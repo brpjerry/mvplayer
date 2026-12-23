@@ -1961,8 +1961,9 @@ private slots:
 
     // Bugs caught: 0, False positives: 0
     // Replace… with an upload under review whose candidates cannot be let
-    // go: the track keeps the video it had, and nothing says otherwise. The
-    // next try goes through, with nobody left waiting for that upload.
+    // go: the track keeps the video it had, and the upload waits for review
+    // as before, with the file it had. The next try goes through, with nobody
+    // left waiting for that upload.
     void replaceThatIsNotSaved()
     {
         Library lib;
@@ -1976,11 +1977,13 @@ private slots:
         const qint64 other = lib.giveMusicVideo(alpha, QStringLiteral("other"), 262, true);
         QVERIFY(first > 0 && other > 0 && lib.putUnderReview(other, alpha, 1));
 
+        const Library::Whole before = lib.whole();
+
         QVERIFY(lib.breakSaving(QStringLiteral("last")));
         QVERIFY(lib.replace(first, QStringLiteral("other")));
-        QVERIFY(lib.videoOf(beta) && lib.videoOf(beta)->id == first && lib.hasFile(first) && lib.hasFile(other));
+        QCOMPARE(lib.whole().rows, before.rows);
+        QVERIFY(lib.files() == before.files && !QFile::exists(lib.asideFolder()));
         QCOMPARE(lib.logged(QStringLiteral("replace")), 0);
-        QCOMPARE(lib.db->tracksByPath().value(alpha).state, QStringLiteral("review"));
 
         QVERIFY(lib.mendSaving());
         QVERIFY(lib.replace(first, QStringLiteral("other")));
@@ -1988,6 +1991,42 @@ private slots:
         QCOMPARE(lib.logged(QStringLiteral("replace")), 1);
         QCOMPARE(lib.db->tracksByPath().value(alpha).state, QStringLiteral("not_found"));
         QCOMPARE(lib.db->candidateCount(other), 0);
+        QVERIFY(!QFile::exists(lib.asideFolder()));
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // A video is accepted, and that its track is no candidate of another one
+    // any more is not saved: the next scan sees to that, and the other goes.
+    // The verdict taken back after that does not bring it up without its file.
+    void withdrawalThatIsNotSaved()
+    {
+        Library lib;
+        const QString alpha = lib.music + QStringLiteral("/alpha.flac");
+        QVERIFY(writeFlac(alpha, 262, QStringLiteral("Alpha"), QStringLiteral("Ann"), QStringLiteral("One")));
+        lib.importer->setSettings(lib.settings());
+        lib.importer->setKeepsUndo(true);
+        QVERIFY(lib.settle());
+        const qint64 judged = lib.giveMusicVideo(alpha, QStringLiteral("judged"), 262, true);
+        QVERIFY(judged > 0 && lib.putUnderReview(judged, alpha, 1));
+        const qint64 other = lib.giveMusicVideo(alpha, QStringLiteral("other"), 262, true);
+        lib.putUnderReview(other, alpha, 1);
+        const auto candidacies = [&] { return lib.db->candidacies(lib.db->tracksByPath().value(alpha)).size(); };
+        QCOMPARE(candidacies(), 2);
+
+        QVERIFY(lib.sql({QStringLiteral("CREATE TRIGGER broken_candidates_DELETE BEFORE DELETE ON candidates WHEN OLD.video_id = %1"
+                                        " BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END").arg(other)}));
+        lib.importer->approveVideo(judged);
+        QVERIFY(QTest::qWaitFor([&] { return !lib.importer->settling(); }, 30000));
+        QVERIFY(lib.videoOf(alpha) && lib.videoOf(alpha)->id == judged && lib.hasFile(other));
+        QCOMPARE(candidacies(), 1);
+
+        QVERIFY(lib.mendSaving());
+        QVERIFY(lib.settle());
+        QVERIFY(!lib.db->video(other) && lib.importer->undoAvailable());
+        QVERIFY(lib.undo());
+        QVERIFY(lib.db->video(judged) && lib.db->video(judged)->review && lib.hasFile(judged));
+        QVERIFY(!lib.db->video(other));
+        QCOMPARE(candidacies(), 1);
     }
 
     // Bugs caught: 0, False positives: 0

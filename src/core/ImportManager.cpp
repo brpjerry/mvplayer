@@ -520,11 +520,11 @@ bool ImportManager::recording() const
     return m_recording && QThread::currentThread() == m_recordingThread;
 }
 
-void ImportManager::recordVideo(const VideoInfo &v)
+bool ImportManager::recordVideo(const VideoInfo &v)
 {
     for (const VideoInfo &had : std::as_const(m_recording->videos)) {
         if (had.id == v.id)
-            return;
+            return false;
     }
     m_recording->videos << v;
     const QVector<Database::CandidateRow> rows = m_db->candidateRows(v.id);
@@ -535,6 +535,7 @@ void ImportManager::recordVideo(const VideoInfo &v)
         m_recording->trackKeys.insert(r.trackKey);
         m_recording->tracks << m_db->trackStates(r.trackKey);
     }
+    return true;
 }
 
 bool ImportManager::setAside(Undo &undo, qint64 videoId, const QString &path, bool copy)
@@ -562,6 +563,20 @@ bool ImportManager::putAside(const QString &path, const QString &aside, bool cop
     std::error_code ec;
     std::filesystem::create_hard_link(filesystemPath(path), filesystemPath(aside), ec);
     return !ec || QFile::copy(path, aside);
+}
+
+QString ImportManager::copyAside(const VideoInfo &v)
+{
+    const QString copy = QDir(undoDir()).filePath(QStringLiteral("before-%1").arg(v.id));
+    return putAside(v.path, copy, true) ? copy : QString();
+}
+
+void ImportManager::dropCopy(const QString &copy)
+{
+    if (copy.isEmpty())
+        return;
+    QFile::remove(copy);
+    removeUndoDir();
 }
 
 bool ImportManager::setVideoAside(Undo &undo, const VideoInfo &v)
@@ -746,13 +761,12 @@ std::optional<QVector<ImportManager::Undo::File>> ImportManager::putFilesBack(co
         QDir().mkpath(QFileInfo(f.path).absolutePath());
         // (What has come to the place of a deleted one is not Undo's to replace.)
         const bool there = QFile::exists(f.path), replaces = there && !undo.deleted.contains(f.videoId);
-        if (!there || (replaces && moveFile(f.path, replacedBy(f.aside)))) {
+        if (!there || (replaces && putAside(f.path, replacedBy(f.aside), true))) {
             if (moveFile(f.aside, f.path)) {
                 done << f;
                 continue;
             }
-            if (replaces)
-                moveFile(replacedBy(f.aside), f.path);
+            QFile::remove(replacedBy(f.aside));
         }
         qWarning().noquote() << "[review] cannot put back" << f.path << "from" << f.aside;
         takeFilesAgain(undo, done);
@@ -934,8 +948,10 @@ void ImportManager::appendLog(const QJsonObject &entry)
 }
 
 bool ImportManager::putLibraryAudioIn(const VideoInfo &video, const TrackInfo &track, const AudioAlign::Result &align,
-                                      const ImportSettings &cfg, QString *error, bool review)
+                                      const ImportSettings &cfg, QString *error, bool review, const std::function<void()> &also)
 {
+    const QString before = also ? copyAside(video) : QString();
+    const auto letGo = qScopeGuard([&] { dropCopy(before); });
     const QString workDir = QDir(dataDir(cfg.mvDir)).filePath(QStringLiteral("tmp/audio-%1").arg(video.id));
     QDir(workDir).removeRecursively();
     QDir().mkpath(workDir);
@@ -965,7 +981,8 @@ bool ImportManager::putLibraryAudioIn(const VideoInfo &video, const TrackInfo &t
     v.reviewEnd = span.end;
     v.spans = span.spans;
     v.ytStream = 1;
-    m_db->updateVideoMedia(v);
+    if (!saveRebuilt(v, before, also, error))
+        return false;
     qInfo().noquote() << (review ? QStringLiteral("[audio] “%1” (%2) could not be confirmed as the track's recording: it waits for your review")
                                        .arg(video.title, video.ytTitle)
                                  : QStringLiteral("[audio] “%1” now plays the library's audio (%2)").arg(video.title, audioDetail));
@@ -976,8 +993,10 @@ bool ImportManager::putLibraryAudioIn(const VideoInfo &video, const TrackInfo &t
 // The video plays YouTube's audio alone, as this track's: the track is the
 // lesser audio, or its own is switched off (F3). Any candidate's audio the
 // file carried goes, and the video is out of review.
-bool ImportManager::keepYoutubeAudio(const VideoInfo &video, const TrackInfo &track, QString *error)
+bool ImportManager::keepYoutubeAudio(const VideoInfo &video, const TrackInfo &track, QString *error, const std::function<void()> &also)
 {
+    const QString before = also ? copyAside(video) : QString();
+    const auto letGo = qScopeGuard([&] { dropCopy(before); });
     // Written again even where it has no other audio: it is tagged as this track.
     Muxer::Plan plan;
     plan.videoFile = plan.ytAudioFile = plan.outFile = video.path;
@@ -993,15 +1012,34 @@ bool ImportManager::keepYoutubeAudio(const VideoInfo &video, const TrackInfo &tr
     v.review = false;
     v.reviewStart = v.reviewEnd = 0; // (where another track's audio was)
     v.spans.clear();
-    m_db->updateVideoMedia(v);
+    if (!saveRebuilt(v, before, also, error))
+        return false;
     emit videoChanged(v.id);
     return true;
 }
 
-bool ImportManager::giveVideoTo(const VideoInfo &video, const TrackInfo &track, const AudioAlign::Result &align, bool own,
-                                const ImportSettings &cfg, QString *error)
+bool ImportManager::saveRebuilt(const VideoInfo &v, const QString &before, const std::function<void()> &also, QString *error)
 {
-    if (!(own ? putLibraryAudioIn(video, track, align, cfg, error) : keepYoutubeAudio(video, track, error)))
+    if (!also) {
+        m_db->updateVideoMedia(v);
+        return true;
+    }
+    Database::Transaction atOnce(m_db);
+    m_db->updateVideoMedia(v);
+    also();
+    if (atOnce.commit())
+        return true;
+    if (!before.isEmpty())
+        moveFile(before, v.path);
+    if (error)
+        *error = kNotSaved;
+    return false;
+}
+
+bool ImportManager::giveVideoTo(const VideoInfo &video, const TrackInfo &track, const AudioAlign::Result &align, bool own,
+                                const ImportSettings &cfg, QString *error, const std::function<void()> &also)
+{
+    if (!(own ? putLibraryAudioIn(video, track, align, cfg, error, false, also) : keepYoutubeAudio(video, track, error, also)))
         return false;
     std::optional<VideoInfo> v = m_db->video(video.id);
     if (!v) {
@@ -1108,8 +1146,7 @@ void ImportManager::withdraw(const TrackInfo &track, const QVector<VideoInfo> &f
         const std::optional<VideoInfo> v = m_db->video(was.id);
         if (!v || !v->review)
             continue;
-        if (recording())
-            recordVideo(*v);
+        const bool recorded = recording() && recordVideo(*v);
         bool last = false;
         {
             Database::Transaction atOnce(m_db);
@@ -1117,8 +1154,14 @@ void ImportManager::withdraw(const TrackInfo &track, const QVector<VideoInfo> &f
             last = m_db->candidateCount(v->id) == 0;
             if (last)
                 m_db->removeVideo(v->id);
-            if (!atOnce.commit())
-                continue; // (the next scan sees to it)
+            if (!atOnce.commit()) {
+                // The next scan sees to it; it is not Undo's to bring back then.
+                if (recorded) {
+                    m_recording->videos.removeLast();
+                    m_recording->candidates.remove(v->id);
+                }
+                continue;
+            }
         }
         appendLog({{QStringLiteral("event"), QStringLiteral("withdrawn")}, {QStringLiteral("videoId"), v->id},
                    {QStringLiteral("id"), v->ytId}, {QStringLiteral("title"), v->ytTitle},
@@ -1134,14 +1177,7 @@ void ImportManager::withdraw(const TrackInfo &track, const QVector<VideoInfo> &f
     }
 }
 
-bool ImportManager::releaseCandidates(qint64 videoId, const QVector<Database::Candidate> &were, const TrackInfo *keeper, const QString &why)
-{
-    Database::Transaction atOnce(m_db);
-    releaseCandidateRows(videoId, were, keeper, why);
-    return atOnce.commit();
-}
-
-void ImportManager::releaseCandidateRows(qint64 videoId, const QVector<Database::Candidate> &were, const TrackInfo *keeper, const QString &why)
+void ImportManager::releaseCandidates(qint64 videoId, const QVector<Database::Candidate> &were, const TrackInfo *keeper, const QString &why)
 {
     m_db->clearCandidates(videoId);
     for (const Database::Candidate &c : were) {
@@ -1321,12 +1357,7 @@ void ImportManager::approveJob(qint64 videoId, qint64 trackId, const ImportSetti
             endUndo();
     });
     QString before, own; // where the file as it is is kept until the library has the verdict: with the Undo, or on its own
-    const auto letGo = qScopeGuard([&] {
-        if (!own.isEmpty()) {
-            QFile::remove(own);
-            removeUndoDir();
-        }
-    });
+    const auto letGo = qScopeGuard([&] { dropCopy(own); });
     if (step > 0) {
         beginUndo(step, QStringLiteral("accept"), QStringLiteral("Accepted “%1”").arg(v->ytTitle));
         recordVideo(*v);
@@ -1375,11 +1406,8 @@ void ImportManager::approveJob(qint64 videoId, qint64 trackId, const ImportSetti
         const Database::Candidate &c = candidates[mine];
         if (step > 0)
             m_recording->label = QStringLiteral("Accepted “%1” for “%2”").arg(v->ytTitle, c.track.title);
-        if (before.isEmpty()) {
-            const QString aside = QDir(undoDir()).filePath(QStringLiteral("accepting-%1").arg(videoId));
-            if (putAside(v->path, aside, true))
-                before = own = aside;
-        }
+        if (before.isEmpty())
+            before = own = copyAside(*v);
         // The file keeps this track's audio and YouTube's, and no other
         // candidate's.
         QString error;
@@ -1443,7 +1471,7 @@ void ImportManager::approveJob(qint64 videoId, qint64 trackId, const ImportSetti
             m_db->setTrackResult(keeper->id, QStringLiteral("done"), videoId, how);
         }
         m_db->updateVideoMedia(*v);
-        releaseCandidateRows(videoId, candidates, keeper ? &*keeper : nullptr, why);
+        releaseCandidates(videoId, candidates, keeper ? &*keeper : nullptr, why);
         return atOnce.commit();
     };
     if (!save()) {
@@ -1502,10 +1530,10 @@ void ImportManager::rejectJob(qint64 videoId, const QString &why, int step, bool
         Database::Transaction atOnce(m_db);
         for (const Database::Candidate &c : candidates)
             m_db->rejectVideoFor(c.track, v->ytId);
-        releaseCandidateRows(videoId, candidates, nullptr,
-                             !why.isEmpty() ? QStringLiteral("%1: “%2”").arg(why, v->ytTitle)
-                             : byJudge ? QStringLiteral("the judge turned down “%1” on your behalf").arg(v->ytTitle)
-                                       : QStringLiteral("you turned down “%1”").arg(v->ytTitle));
+        releaseCandidates(videoId, candidates, nullptr,
+                          !why.isEmpty() ? QStringLiteral("%1: “%2”").arg(why, v->ytTitle)
+                          : byJudge ? QStringLiteral("the judge turned down “%1” on your behalf").arg(v->ytTitle)
+                                    : QStringLiteral("you turned down “%1”").arg(v->ytTitle));
         m_db->removeVideo(v->id);
         return atOnce.commit();
     };
@@ -3025,9 +3053,8 @@ void ImportManager::replaceWithJob(const VideoInfo &video, const TrackInfo &trac
     };
     if (const auto there = m_db->videoByYtId(ytId)) {
         // In the library already: nothing is fetched.
-        // (One out of review has some where releasing them was not saved.)
-        const QVector<Database::Candidate> candidates = m_db->candidates(there->id);
-        if (there->review && std::any_of(candidates.begin(), candidates.end(), [&](const Database::Candidate &c) {
+        const QVector<Database::Candidate> candidates = there->review ? m_db->candidates(there->id) : QVector<Database::Candidate>();
+        if (std::any_of(candidates.begin(), candidates.end(), [&](const Database::Candidate &c) {
                 return c.stream > 0 && Database::trackKey(c.track) == Database::trackKey(track); })) {
             // It waits for review with this track's audio in it: this is the
             // verdict, for this track.
@@ -3065,14 +3092,13 @@ void ImportManager::replaceWithJob(const VideoInfo &video, const TrackInfo &trac
             report(own ? QStringLiteral("Muxing library audio") : QStringLiteral("Muxing"), -1, there->ytTitle);
             VideoInfo chosen = *there;
             chosen.vouched = true; // the choice is a verdict (J3)
-            if (!giveVideoTo(chosen, track, ar, own, cfg, &error)) {
+            const auto release = [&] {
+                if (there->review)
+                    releaseCandidates(there->id, candidates, &track, QStringLiteral("you chose “%1” for “%2” [%3]").arg(there->ytTitle, track.title, track.album));
+            };
+            if (!giveVideoTo(chosen, track, ar, own, cfg, &error, release)) {
                 if (!m_cancel)
-                    finish(false, QStringLiteral("could not build the file: %1").arg(error));
-                return;
-            }
-            if ((there->review || !candidates.isEmpty())
-                && !releaseCandidates(there->id, candidates, &track, QStringLiteral("you chose “%1” for “%2” [%3]").arg(there->ytTitle, track.title, track.album))) {
-                finish(false, kNotSaved);
+                    finish(false, error == kNotSaved ? error : QStringLiteral("could not build the file: %1").arg(error));
                 return;
             }
             takeOver(there->id, there->ytTitle);
@@ -4472,12 +4498,11 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
                     // and no longer a question. It plays the track's audio
                     // where that is the better one, YouTube's otherwise (F3).
                     const QVector<Database::Candidate> were = m_db->candidates(existing->id);
-                    if (own ? putLibraryAudioIn(*existing, track, ar, cfg, &error) : keepYoutubeAudio(*existing, track, &error)) {
-                        if (!releaseCandidates(existing->id, were, &track,
-                                               QStringLiteral("“%1” is the video of “%2” [%3]").arg(c.title, track.title, track.album))) {
-                            finish(QStringLiteral("failed"), 0, kNotSaved);
-                            return;
-                        }
+                    const auto release = [&] {
+                        releaseCandidates(existing->id, were, &track,
+                                          QStringLiteral("“%1” is the video of “%2” [%3]").arg(c.title, track.title, track.album));
+                    };
+                    if (own ? putLibraryAudioIn(*existing, track, ar, cfg, &error, false, release) : keepYoutubeAudio(*existing, track, &error, release)) {
                         checked(c, QStringLiteral("match"),
                                 (mine ? QStringLiteral("the track was a candidate of it; it now fits outright: %1% of it is demonstrably the same waveform")
                                       : QStringLiteral("was waiting for review with other tracks as its candidates; this one is its recording (%1% the same waveform) and takes it"))
@@ -4490,6 +4515,10 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
                     }
                     if (m_cancel)
                         return cleanup();
+                    if (error == kNotSaved) {
+                        finish(QStringLiteral("failed"), 0, error);
+                        return;
+                    }
                 }
                 if (mine) {
                     checked(c, QStringLiteral("option"),
@@ -4907,15 +4936,12 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
                 if (!claimVideo(jc.c.id))
                     return cleanup();
                 const QVector<Database::Candidate> were = m_db->candidates(jc.existing->id);
-                if (putLibraryAudioIn(*jc.existing, track, jc.align, cfg, &error)) {
-                    const bool released = releaseCandidates(jc.existing->id, were, &track, QStringLiteral("“%1” is the video of “%2” [%3]").arg(jc.c.title, track.title, track.album));
+                const auto release = [&] {
+                    releaseCandidates(jc.existing->id, were, &track, QStringLiteral("“%1” is the video of “%2” [%3]").arg(jc.c.title, track.title, track.album));
+                };
+                if (putLibraryAudioIn(*jc.existing, track, jc.align, cfg, &error, false, release)) {
                     for (const JudgeCase &other : std::as_const(cases))
                         dropCase(other);
-                    if (!released) {
-                        releaseVideo(jc.c.id);
-                        finish(QStringLiteral("failed"), 0, kNotSaved);
-                        return;
-                    }
                     leaving = m_db->candidacies(track);
                     emit videoChanged(jc.existing->id);
                     emit judgeDecided(track.id, true);
@@ -4926,6 +4952,12 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
                 releaseVideo(jc.c.id);
                 if (m_cancel)
                     return cleanup();
+                if (error == kNotSaved) {
+                    for (const JudgeCase &other : std::as_const(cases))
+                        dropCase(other);
+                    finish(QStringLiteral("failed"), 0, error);
+                    return;
+                }
                 // Could not be made over: a card with this track as a candidate instead (W2).
             }
             // (A video under review that would keep YouTube's audio becomes
