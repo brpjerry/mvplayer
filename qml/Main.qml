@@ -679,6 +679,7 @@ ApplicationWindow {
             width: 248
             anchors.top: parent.top
             anchors.bottom: controlBar.top
+            browsing: !window.welcoming
             onNavigated: if (window.view === "player") window.showGrid()
             onSettingsRequested: settings.open()
         }
@@ -710,6 +711,7 @@ ApplicationWindow {
                 id: topBar
                 width: parent.width
                 room: frame.gridRoom
+                browsing: !window.welcoming
                 playerView: window.view === "player"
                 current: player.current
                 onBackRequested: window.showGrid()
@@ -853,6 +855,7 @@ ApplicationWindow {
             overlay: window.fullscreen
             fullscreen: window.fullscreen
             musicMode: App.mode === "music"
+            browsing: !window.welcoming
             videoUp: player.videoUp
             shuffle: player.shuffle
             playMode: player.playMode
@@ -984,6 +987,7 @@ ApplicationWindow {
     // Shift+Tab reaches the app as Backtab, so that spelling is listed too.
     Shortcut {
         sequences: ["Ctrl+M", "Ctrl+Tab", "Ctrl+Shift+Tab", "Ctrl+Backtab", "Ctrl+Shift+Backtab"]
+        enabled: !window.welcoming // (as the switch in the top bar)
         onActivated: App.mode = App.mode === "music" ? "video" : "music"
     }
     Shortcut { sequence: controlBar.audioKey; enabled: !window.typing; onActivated: controlBar.switchAudio() }
@@ -991,8 +995,8 @@ ApplicationWindow {
     Shortcut { sequence: "N"; enabled: !window.typing; onActivated: player.next(false) }
     Shortcut { sequence: "P"; enabled: !window.typing; onActivated: player.previous() }
     // Ctrl+F from anywhere, "/" only when not typing (it is a character).
-    Shortcut { sequence: "Ctrl+F"; onActivated: { if (window.view === "player") window.showGrid(); topBar.focusSearch() } }
-    Shortcut { sequence: "/"; enabled: !window.typing; onActivated: { if (window.view === "player") window.showGrid(); topBar.focusSearch() } }
+    Shortcut { sequence: "Ctrl+F"; enabled: !window.welcoming; onActivated: { if (window.view === "player") window.showGrid(); topBar.focusSearch() } }
+    Shortcut { sequence: "/"; enabled: !window.typing && !window.welcoming; onActivated: { if (window.view === "player") window.showGrid(); topBar.focusSearch() } }
     Shortcut {
         sequence: "Escape"
         enabled: !window.typing
@@ -1073,6 +1077,13 @@ ApplicationWindow {
         // window-controls on|off: the window's own buttons in it, as on Windows
         case "top-bar": return JSON.stringify(topBar.places())
         case "window-controls": topBar.windowButtons = arg !== "off"; return "ok"
+        // Likewise in the sidebar: {all, recent, tags, filter, row, settings}, the middle of each (row: the first one listed, if any);
+        // panel-switch: that of the control bar's button for the panel beside the albums
+        case "sidebar-places": return JSON.stringify(sidebar.places())
+        case "panel-switch": {
+            const p = controlBar.panelSwitchCenter()
+            return p ? Math.round(p.x) + " " + Math.round(p.y) : "not on show"
+        }
         case "sort": App.videos.sortMode = arg; return "ok"
         case "sort-direction": App.videos.sortDescending = arg === "desc"; return "ok" // sort-direction asc|desc
         case "order": return JSON.stringify(App.videos.snapshot().slice(0, parseInt(arg) || 20).map(v => v.title)) // order [n]: the grid's first titles
@@ -1359,6 +1370,7 @@ ApplicationWindow {
                 hwdec: mpv.hwdec, videoSize: mpv.videoSize.width + "x" + mpv.videoSize.height,
                 audioTrack: mpv.audioTrack, audioTracks: mpv.audioTracks.length, libraryHere: controlBar.libraryHere, librarySpans: controlBar.libSpans.length,
                 jobs: App.jobs.rowCount(), noVideo: topBar.importPanel.unmatched.map(t => t.title), // the lookups listed in the import panel, and its tracks without a video (as last shown)
+                importsOpen: topBar.importPanel.visible, importsText: topBar.importPanel.summary, // that panel, and what it says of the tracks
                 busy: App.busy, scanning: App.scanning, status: App.statusText, counts: App.trackCounts,
                 untracked: App.untrackedCount, autoExpand: App.autoExpand, subtitleOutline: App.subtitleOutline, subtitleShadow: App.subtitleShadow,
                 subtitleLangs: App.subtitleLangs, subtitlesOn: App.subtitlesOn, hasSubtitles: window.mpv.hasSubtitles,
@@ -1371,6 +1383,7 @@ ApplicationWindow {
                 videoMenu: grid.menuOpen, queueMenu: nowPlaying.menuOpen,
                 facet: App.videos.facetType, facetValue: App.videos.facetValue, section: App.videos.section,
                 sidebarSection: sidebar.shownSection, sidebarRows: sidebar.visibleItems.length, sidebarMenu: sidebar.menuOpen, // the list as it stands: whose values, how many
+                tagsMenu: sidebar.tagsOpen, sortMenu: topBar.menuOpen, // the menu that picks the tag, and the sort menu
                 sortMode: App.videos.sortMode, sortDescending: App.videos.sortDescending,
                 orphanCount: App.orphanCount, reviewLabel: controlBar.reviewLabel, trackLength: controlBar.trackLength,
                 candidates: controlBar.candidates.length, candidate: controlBar.shown,
@@ -1381,7 +1394,7 @@ ApplicationWindow {
                 panelCandidates: reviewPanel.candidates.length, panelCandidate: reviewPanel.shown, panelTitle: reviewPanel.title,
                 panelFile: reviewPanel.file ? reviewPanel.file.path : null, panelYt: reviewPanel.ytTitle,
                 undo: App.undoAvailable, undoLabel: App.undoLabel,
-                settingsOpen: settings.opened, settingsTab: settings.tab, settingsY: settings.scrollY, coverOverlay: coverOverlay.open, loading: playerView.loading, width: window.width, height: window.height, windowActive: window.active,
+                settingsOpen: settings.opened, settingsShown: settings.visible, settingsTab: settings.tab, settingsY: settings.scrollY, coverOverlay: coverOverlay.open, loading: playerView.loading, width: window.width, height: window.height, windowActive: window.active,
                 judgeKey: App.judgeKeySet, judgeKeyHint: App.judgeKeyHint, judgeChecking: App.judgeChecking, judgeState: App.judgeState, judgeStatus: App.judgeStatus, adviceLeft: App.adviceLeft, judgeThreads: App.judgeThreads, keepEverything: App.keepEverything,
                 replacing: App.replacing, replaceStage: App.replaceStage, replaceDialog: replaceDialog.opened, replaceOptions: replaceDialog.options.length, replaceMode: replaceDialog.mode,
                 accent: "" + Theme.accent, accentColour: App.accent, autoAccent: App.autoAccent, accentSource: "" + Theme.accentSource, theme: App.themeMode, dark: Theme.dark,

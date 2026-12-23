@@ -13,6 +13,23 @@ Rectangle {
     signal settingsRequested()
     signal navigated()
 
+    // A library is on show to be narrowed here. Beside the welcome page only
+    // Settings does anything.
+    property bool browsing: true
+
+    // Where its rows and fields are in the window, for clicks on them (tests):
+    // the first row of the list is "row".
+    function places() {
+        const at = {}
+        for (const item of [allRow, recentRow, selector, filter, list.itemAtIndex(0), settingsRow]) {
+            if (!item) // (nothing is listed)
+                continue
+            const p = item.mapToItem(null, item.width / 2, item.height / 2)
+            at[item.objectName] = [Math.round(p.x), Math.round(p.y)]
+        }
+        return at
+    }
+
     color: Theme.surface
 
     // Which library's rows are listed: the albums in music mode, else the
@@ -49,6 +66,7 @@ Rectangle {
     }
 
     readonly property alias menuOpen: rowMenu.visible
+    readonly property alias tagsOpen: menu.visible
     // Closes it, its entry off: it can be clicked until it has faded out.
     function closeMenu() {
         rowMenu.count = 0
@@ -247,9 +265,11 @@ Rectangle {
         id: fixed
         anchors.top: header.bottom
         width: parent.width
+        enabled: root.browsing
 
         SidebarItem {
             id: allRow
+            objectName: "all"
             label: root.music ? "All Albums" : "All Videos"
             icon: Icons.grid
             count: root.music ? App.albumCount : App.videos.section === "review" ? App.reviewCount : App.videos.section === "orphans" ? App.orphanCount : App.videoCount
@@ -258,6 +278,8 @@ Rectangle {
             onRightClicked: root.askReimport(allRow, "all", "", count)
         }
         SidebarItem {
+            id: recentRow
+            objectName: "recent"
             label: "Recently Added"
             icon: Icons.clock
             selected: root.shownModel.facetType === "recent"
@@ -269,8 +291,10 @@ Rectangle {
         // Tag selector
         Item {
             id: selector
+            objectName: "tags"
             width: parent.width
             height: 36
+            opacity: enabled ? 1 : 0.4
 
             Rectangle {
                 anchors.fill: parent
@@ -391,6 +415,7 @@ Rectangle {
             height: 32
             SearchBox {
                 id: filter
+                objectName: "filter"
                 anchors.fill: parent
                 anchors.leftMargin: 12
                 anchors.rightMargin: 12
@@ -406,6 +431,7 @@ Rectangle {
         anchors.top: fixed.bottom
         anchors.bottom: footer.top
         width: parent.width
+        enabled: root.browsing
         clip: true
 
         ListView {
@@ -419,6 +445,7 @@ Rectangle {
 
             delegate: SidebarItem {
                 id: row
+                objectName: "row"
                 required property var modelData
                 label: modelData.name
                 count: modelData.count
@@ -468,6 +495,8 @@ Rectangle {
 
         Rectangle { width: parent.width; height: 1; color: Theme.line }
         SidebarItem {
+            id: settingsRow
+            objectName: "settings"
             anchors.verticalCenter: parent.verticalCenter
             label: "Settings"
             icon: Icons.settings

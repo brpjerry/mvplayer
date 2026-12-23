@@ -26,6 +26,7 @@ Item {
     readonly property real wanted: Math.max(minWidth, Math.min(active || input.text.trim().length > 0 ? 320 : 240, maxWidth))
     implicitWidth: wanted
     implicitHeight: 36
+    opacity: enabled ? 1 : 0.4
 
     Behavior on implicitWidth {
         NumberAnimation { duration: Theme.slow; easing.type: Easing.BezierSpline; easing.bezierCurve: Theme.emphasized }

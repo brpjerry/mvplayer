@@ -14,6 +14,7 @@ Item {
 
     implicitHeight: 34
     width: parent ? parent.width : 0
+    opacity: enabled ? 1 : 0.4
 
     Rectangle {
         anchors.fill: parent
