@@ -268,6 +268,8 @@ public:
     // ...until the verdict is taken back.
     void unrejectVideoFor(const TrackInfo &track, const QString &ytId);
     void removeVideo(qint64 id);
+    // Unless a track has it, by this very moment: whether it is gone.
+    bool removeVideoWithoutTracks(qint64 id);
 
     // Taking a verdict back (ImportManager's undo): rows as they were, and
     // put back as they were.
