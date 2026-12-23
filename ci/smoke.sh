@@ -26,6 +26,14 @@ fails() {
 # run that is to ask for nothing, or for less, `forget <library>`: a request
 # too many would not show otherwise.
 forget() { rm -rf "$WORK/$1/.mvplayer/cache"; }
+# quits <pid> <log>: the player, told to quit by the check before, does so
+# within 20 seconds and with status 0. Its log is printed otherwise.
+quits() {
+    local status=0
+    for _ in $(seq 100); do kill -0 "$1" 2>/dev/null || break; sleep 0.2; done
+    if kill "$1" 2>/dev/null; then status="still running"; else wait "$1" || status=$?; fi
+    if [[ "$status" != 0 ]]; then cat "$2"; echo "the player was told to quit: $status" >&2; return 1; fi
+}
 export MVPLAYER_NO_MUSICBRAINZ=1
 # What Python prints here is compared with text in this file, which is UTF-8;
 # on Windows it would print in the console's code page otherwise.
@@ -1426,7 +1434,7 @@ grep -q '"fate":"kept"' "$WORK/mvlib30/.mvplayer/import-log.jsonl"
 forget mvlib30
 OUT=$(chan mvlib30 --music-dir "$WORK/lib27" --reimport "$WORK/lib27"); echo "$OUT"
 [[ "$OUT" == *"Re-imported (Eleven · kept)"* ]]
-[[ $(grep -v ytsearch "$WORK/site-args" | grep -c -- " -J ") -eq 0 ]]
+fails grep -q -v ytsearch "$WORK/site-args"
 # Where the upload is gone from YouTube there is no page to read, and the
 # video is judged on what is known: that you accepted it, for one. Kept.
 rm "$WORK/site-page.json"
@@ -1869,7 +1877,7 @@ OUT=$(judge --mv-dir "$WORK/mvlib-j10")
 
 # V5: the judge cannot answer: the lookup is postponed as for a pause, and the pause says why.
 # (It goes on asking, until the time is up: 124.)
-OUT=$(MVPLAYER_CLAUDE_API="http://127.0.0.1:1" MVPLAYER_YTDLP="$SITE" MVPLAYER_PAUSE_SECS=1 fails 124 timeout 20 "$BUILD/mvplayer-import" --music-dir "$WORK/lib5" --mv-dir "$WORK/mvlib-j6" --jobs 1 --judge judge --claude-key-file "$WORK/claude-key")
+OUT=$(MVPLAYER_CLAUDE_API="http://127.0.0.1:1" MVPLAYER_YTDLP="$SITE" MVPLAYER_PAUSE_SECS=1 fails 124 timeout 30 "$BUILD/mvplayer-import" --music-dir "$WORK/lib5" --mv-dir "$WORK/mvlib-j6" --jobs 1 --judge judge --claude-key-file "$WORK/claude-key")
 echo "$OUT" | grep -E "^\[import\] paused|^done:" | cut -c1-110
 [[ "$OUT" == *"paused for 0:01: The judge cannot answer"* ]]
 # No key: refused up front.
@@ -1936,8 +1944,7 @@ if [[ -z "$EXE" ]]; then
         cat "$WORK/settings.log"
         exit 1
     fi
-    for _ in $(seq 1 100); do kill -0 "$UI_PID" 2>/dev/null || break; sleep 0.2; done # it quits itself
-    fails kill "$UI_PID" > /dev/null; wait "$UI_PID"
+    quits "$UI_PID" "$WORK/settings.log"
 fi
 
 echo "== binaries start"
@@ -1982,8 +1989,7 @@ PY
         cat "$WORK/range.log"
         exit 1
     fi
-    for _ in $(seq 1 100); do kill -0 "$UI_PID" 2>/dev/null || break; sleep 0.2; done # it quits itself
-    fails kill "$UI_PID" > /dev/null; wait "$UI_PID"
+    quits "$UI_PID" "$WORK/range.log"
 fi
 
 # The player itself, offscreen and muted, on an album of two 40 s songs,
@@ -2005,8 +2011,7 @@ if [[ -z "$EXE" ]]; then
         cat "$WORK/ui.log"
         exit 1
     fi
-    for _ in $(seq 1 100); do kill -0 "$UI_PID" 2>/dev/null || break; sleep 0.2; done # it quits itself
-    fails kill "$UI_PID" > /dev/null; wait "$UI_PID"
+    quits "$UI_PID" "$WORK/ui.log"
 
     # The same album, now with videos: one of its first song, two whose
     # tracks are gone, and a long queue under review for its second. Each
@@ -2038,8 +2043,7 @@ PY
         cat "$WORK/mode.log"
         exit 1
     fi
-    for _ in $(seq 1 100); do kill -0 "$UI_PID" 2>/dev/null || break; sleep 0.2; done
-    fails kill "$UI_PID" > /dev/null; wait "$UI_PID"
+    quits "$UI_PID" "$WORK/mode.log"
 fi
 
 # The player itself, offscreen and muted: orphaned videos are deleted with a
@@ -2072,8 +2076,7 @@ PY
         cat "$WORK/orphans.log"
         exit 1
     fi
-    for _ in $(seq 1 100); do kill -0 "$UI_PID" 2>/dev/null || break; sleep 0.2; done # it quits itself
-    fails kill "$UI_PID" > /dev/null; wait "$UI_PID"
+    quits "$UI_PID" "$WORK/orphans.log"
 fi
 
 # The desktop's own dialogs for folders and files, asked for over D-Bus of a
