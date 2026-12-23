@@ -293,7 +293,7 @@ MpvItem::MpvItem(QQuickItem *parent)
 
     const int rc = mpv_initialize(mpv);
     if (rc < 0) {
-        qWarning("mpv: initialisation failed: %s", mpv_error_string(rc));
+        qWarning("mpv: initialization failed: %s", mpv_error_string(rc));
         return;
     }
 

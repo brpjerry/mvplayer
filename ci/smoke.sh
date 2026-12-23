@@ -29,7 +29,7 @@ TEST_LOG="$WORK/unit-tests.txt"
 TEST_LOG_ARG="$TEST_LOG"
 if [[ -n "$EXE" ]]; then TEST_LOG_ARG=$(cygpath -m "$TEST_LOG"); fi
 TEST_RESULT=0
-for t in chatgpt foldertree database albummodel covers importer; do
+for t in chatgpt foldertree database util albummodel covers importer; do
     "$BUILD/mvplayer-$t-test$EXE" -o "$TEST_LOG_ARG,txt" || TEST_RESULT=$?
     cat "$TEST_LOG"
     if [[ "$TEST_RESULT" -ne 0 ]]; then exit "$TEST_RESULT"; fi
@@ -821,6 +821,14 @@ OUT=$(MVPLAYER_YTDLP="$FAKE" timeout 120 "$BUILD/mvplayer-import" --library-dir 
 echo "$OUT" | grep -E "^re-importing|^done:"
 [[ "$OUT" == *"re-importing 1 tracks"* && "$OUT" == *"tracks: not_found=4"* ]]
 [[ "$(python3 -c "import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).execute(\"SELECT lookup, state FROM tracks WHERE title = 'Indexed three'\").fetchall())" "$WORK/mvlib-ml/.mvplayer/library.db")" == "[(2, 'not_found')]" ]]
+# Bugs caught: 0, False positives: 0
+# The time of --reimport-before may be given in UTC: it is said back in the
+# time zone of this machine, the way its locale writes it.
+if [[ -z "$EXE" ]]; then
+    OUT=$(TZ=EST5 LC_ALL=en_GB.UTF-8 MVPLAYER_YTDLP="$FAKE" timeout 60 "$BUILD/mvplayer-import" --library-dir "$WORK/lib-ml" --music-dir "$WORK/lib-ml/Look" --mv-dir "$WORK/mvlib-ml" --jobs 1 --reimport-before 2020-10-06T00:30:00Z 2>&1)
+    echo "$OUT" | grep "^re-importing"
+    [[ "$OUT" == *"re-importing 0 tracks last looked up before 5 Oct 2020 19:30"* ]]
+fi
 
 echo "== a download that trickles"
 # YouTube sometimes serves a download at a crawl. It is given up after two
@@ -1248,6 +1256,14 @@ echo "== channels you allow"
 echo '{"abr": 96, "acodec": "opus", "channel": "Reup Music", "channel_id": "UCreupreupreupreupreup-_", "uploader_id": "@ReupMusic", "channel_follower_count": 120}' > "$WORK/site-info.json"
 OUT=$(chan mvlib33 --music-dir "$WORK/lib17" --min-subscribers 100); echo "$OUT"
 [[ "$OUT" == *"for your review (1 video)"* && "$(ask mvlib33 "SELECT yt_channel_id, yt_channel_handle, yt_channel_subs FROM videos")" == "[('UCreupreupreupreupreup-_', '@ReupMusic', 120)]" ]]
+# Bugs caught: 0, False positives: 0
+# The import log says why it waits in one sentence with one "but": whose
+# channel it is not, and then the figure that speaks for the upload.
+python3 - "$(lastlookup mvlib33 checked)" <<'PY'
+import json, sys
+why = next(c["reason"] for c in json.loads(sys.argv[1]) if c["id"] == "reup")
+assert "but “Reup Music” is not known as the artist's channel (" in why and "waveform" in why and why.count("but") == 1, why
+PY
 for n in 34 35 44 45 46; do cp -r "$WORK/mvlib33" "$WORK/mvlib$n"; done
 OUT=$(chan mvlib33 --music-dir "$WORK/lib17" --allow-channel @reupmusic); echo "$OUT"
 [[ "$OUT" == *"[channel] allowed: “Reup Music”"* && "$OUT" == *"is accepted: its channel is one you allowed"* ]]

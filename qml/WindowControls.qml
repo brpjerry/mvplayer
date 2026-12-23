@@ -16,14 +16,14 @@ Row {
     IconButton {
         icon: Icons.windowMinimize
         iconSize: 18
-        tooltip: "Minimise"
+        tooltip: "Minimize"
         tooltipBelow: true
         onClicked: root.win.showMinimized()
     }
     IconButton {
         icon: root.maximized ? Icons.windowRestore : Icons.windowMaximize
         iconSize: 16
-        tooltip: root.maximized ? "Restore" : "Maximise"
+        tooltip: root.maximized ? "Restore" : "Maximize"
         tooltipBelow: true
         onClicked: root.maximized ? root.win.showNormal() : root.win.showMaximized()
     }

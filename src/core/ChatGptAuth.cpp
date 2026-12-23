@@ -409,7 +409,7 @@ void ChatGptAuth::signIn(const QString &id)
 }
 void ChatGptAuth::cancelSignIn()
 {
-    if (m_server.isListening()) { m_server.close(); finish(tr("ChatGPT sign-in cancelled."), {}); }
+    if (m_server.isListening()) { m_server.close(); finish(tr("ChatGPT sign-in canceled."), {}); }
 }
 void ChatGptAuth::callback()
 {
@@ -470,7 +470,7 @@ void ChatGptAuth::callback()
                 if (!a.isEmpty() && a.value("subject") != claims.value("sub")) return QStringLiteral("The registration belongs to a different account.");
                 a.insert("client_id", client); a.insert("subject", claims.value("sub")); a.insert("email", claims.value("email"));
                 error = applyTokens(a, tokens.json(), true);
-                if (!error.isEmpty() || stopped(cancel)) return error.isEmpty() ? QStringLiteral("Cancelled.") : error;
+                if (!error.isEmpty() || stopped(cancel)) return error.isEmpty() ? QStringLiteral("Canceled.") : error;
                 put(store, client, a); store.insert("selected", client);
                 if (!saveStore(file, store)) return QStringLiteral("Could not save ChatGPT credentials.");
                 lock.unlock();

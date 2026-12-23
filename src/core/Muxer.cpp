@@ -258,7 +258,7 @@ bool composeLibraryAudio(const Plan &plan, const std::atomic<bool> *cancel, Comp
         const double gain = std::clamp(plan.align.gain, 0.25, 4.0) * (plan.align.inverted ? -1 : 1);
         if (!compose(T, M, segs, gain, rate, outRaw, cancel, error)) {
             if (error && error->isEmpty())
-                *error = QStringLiteral("cancelled");
+                *error = QStringLiteral("canceled");
             return false;
         }
         QStringList spans;

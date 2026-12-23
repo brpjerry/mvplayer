@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QSocketNotifier>
 #include <QStandardPaths>
 
@@ -113,7 +114,7 @@ QString ProcResult::errorText() const
     if (!started)
         return QStringLiteral("could not start process");
     if (cancelled)
-        return QStringLiteral("cancelled");
+        return QStringLiteral("canceled");
     if (timedOut)
         return QStringLiteral("timed out");
     if (stalled)
@@ -311,6 +312,22 @@ QString formatDuration(double seconds)
     if (h > 0)
         return QStringLiteral("%1:%2:%3").arg(h).arg(m, 2, 10, QLatin1Char('0')).arg(s, 2, 10, QLatin1Char('0'));
     return QStringLiteral("%1:%2").arg(m).arg(s, 2, 10, QLatin1Char('0'));
+}
+
+QString shortDate(QDate date, const QLocale &locale)
+{
+    if (!date.isValid())
+        return {};
+    // Where a month's name is its number and a sign ("2月"), the year and the
+    // day have signs too: those of the long format, which ends in the weekday.
+    static const QRegularExpression weekday(QStringLiteral("^d{3,4}[\\s,]*|[\\s,]*d{3,4}.*$"));
+    if (locale.monthName(date.month(), QLocale::ShortFormat).at(0).isDigit())
+        return locale.toString(date, locale.dateFormat(QLocale::LongFormat).remove(weekday));
+    const QString order = locale.dateFormat(QLocale::ShortFormat);
+    const qsizetype year = order.indexOf(QLatin1Char('y')), month = order.indexOf(QLatin1Char('M')), day = order.indexOf(QLatin1Char('d'));
+    return locale.toString(date, year < qMin(month, day) ? QStringLiteral("yyyy MMM d")
+                                 : month < day           ? QStringLiteral("MMM d, yyyy")
+                                                         : QStringLiteral("d MMM yyyy"));
 }
 
 #ifdef Q_OS_UNIX

@@ -1,8 +1,8 @@
-# UX run 1 findings — 2026-10-17
+# UX run 1 findings — October 17, 2026
 
-Ten Opus agents, one instance each (six offscreen, four under cage), about 80 commands and up to 20 pictures apiece, on main 3bde5ab. No crashes. Every item was then checked by hand (2026-10-17, later the same day); the status after each title is the outcome. **Fixed in PR #67** (one commit each, re-checked with the harness): items 1–15, 18–22 and 24–30. Left as they were: 16 and 17 (not reproduced), the "by design or IPC-only" items, and the uneven top-of-tab spacing in 26. Agents are given in brackets; _confirmed_ means reproduced by hand afterwards, _confirmed by code_ means the cause is plain in the source, _reported_ means the agent's evidence only. Pictures and the agents' write-ups are under `scratchpad/uxtest/agent-<n>/` (tmpfs).
+Ten Opus agents, one instance each (six offscreen, four under cage), about 80 commands and up to 20 pictures apiece, on main 3bde5ab. No crashes. Every item was then checked by hand (October 17, 2026, later the same day); the status after each title is the outcome. **Fixed in PR #67** (one commit each, re-checked with the harness): items 1–15, 18–22 and 24–30. Left as they were: 16 and 17 (not reproduced), the "by design or IPC-only" items, and the uneven top-of-tab spacing in 26. Agents are given in brackets; _confirmed_ means reproduced by hand afterward, _confirmed by code_ means the cause is plain in the source, _reported_ means the agent's evidence only. Pictures and the agents' write-ups are under `scratchpad/uxtest/agent-<n>/` (tmpfs).
 
-## Wrong behaviour
+## Wrong behavior
 
 1. **N or P after a stop.** _confirmed_ [3, 7]
    `stop()` keeps `queue` and `history`. Music: `stop`, `key N` restarts the album, `key P` pops the pushed -1 and `load(-1)` throws at `Main.qml:330`, leaving the track playing with `playing` null, every control disabled and Space dead; a burst of TypeErrors (ControlBar, PlayerView, ReviewPanel, Main). Video: after Stop after ends a video, N or P starts another whose player layer never reopens (`playerView.close()` on stop, `beginLoad()` never shows it): sound with no picture until `expand`. MPRIS and the tray's Next/Previous take the same path.
@@ -42,7 +42,7 @@ Ten Opus agents, one instance each (six offscreen, four under cage), about 80 co
 12. **A seek sent right after an album starts is lost.** _confirmed_ [9] (`play-album`, `play-mode`, `seek 100` back to back: position 2.8 s three seconds later)
 
 13. **Shuffle and the disabled Next.** _confirmed_ (the shuffle part: a two-track album, both played, N goes back to the first) [3]
-    With shuffle on, once every track has played N stays inside the album although the album's end would go on to the next; N restarts the album after Stop after has ended it, and on the last album reloads the track while the button is greyed.
+    With shuffle on, once every track has played N stays inside the album although the album's end would go on to the next; N restarts the album after Stop after has ended it, and on the last album reloads the track while the button is grayed.
 
 14. **The Music video fallback restarts the track from 0:00** instead of where it was. _confirmed_ (1:01 before, 0:04 after) [3]
 
@@ -52,7 +52,7 @@ Ten Opus agents, one instance each (six offscreen, four under cage), about 80 co
 
 16. **The old video's last frame shows through the new card as it grows** (about 220 ms, the poster fading in from 0 over the paused frame). _reported, not reproduced_: my first-frame pictures were inconclusive; the control bar showing the old length under the new title is the pilot's "do not fix" item [7]
 17. **A 4:3 video playing in its card half-covers the badges** ("LOSS"). _reported, not reproduced_: a 640×480 video (row 13) in its card at 1280 wide left both badges readable [7]
-18. **A tooltip is off-centre after its text changes on click** (play mode, and by code shuffle, play/pause, mute, panel). _confirmed_ ("Repeat this album" 43 px left of the button, "Stop after this album" 8 px right) [3]
+18. **A tooltip is off-center after its text changes on click** (play mode, and by code shuffle, play/pause, mute, panel). _confirmed_ ("Repeat this album" 43 px left of the button, "Stop after this album" 8 px right) [3]
 19. **At 960×600 in the Review section the tools spill over the review panel** and the heading is gone: the 140 px search floor exceeds the 393 px left. _confirmed_ [4]
 20. **The empty Review section reads "No videos match / Nothing here yet."** with a search icon; the panel says "Nothing waits for review." _confirmed_ [4, 10]
 21. **A section switch keeps the other section's scroll offset**: the library opens with its first row clipped; back in Orphans the verdict buttons sit under the top bar. _confirmed by code_ (`rowOffset` is not reset on a section change; at 1440×900 the Orphans grid has nothing to scroll, so not seen by hand) [10]
@@ -80,7 +80,7 @@ Ten Opus agents, one instance each (six offscreen, four under cage), about 80 co
 
 ## Harness, before the next run
 
-- `grab-window` composites onto the window's colour (done in the next IPC change).
+- `grab-window` composites onto the window's color (done in the next IPC change).
 - Imports are not paused at start (`MVPLAYER_PAUSE_SECS` applies after a block); the stand-in yt-dlp's answer pauses them for an hour at the first job.
 - `scroll`/`wheel`/`sort`/`order`/`facet` act on the video model only; the album grid can only be scrolled by `reveal-album` or `drag`; `state` lacks the album facet value, the search text, the import panel and the sidebar menu; `order` has no ids.
 - The Write tool refused two agents' findings files ("report files"); the brief should ask for the report in the final message and let the orchestrator save it.

@@ -1001,7 +1001,7 @@ void AppController::checkCookies()
             break;
         case YtDlp::Account::Expired:
             state = QStringLiteral("expired");
-            status = tr("The cookies have expired. Export cookies.txt from the browser again — from a private window that is closed afterwards, or the browser replaces them once more.");
+            status = tr("The cookies have expired. Export cookies.txt from the browser again — from a private window that is closed afterward, or the browser replaces them once more.");
             break;
         case YtDlp::Account::Unknown:
             state = QStringLiteral("unknown");
@@ -2035,7 +2035,7 @@ QVariantMap AppController::videoSources(qint64 videoId) const
         {QStringLiteral("ytUrl"), QStringLiteral("https://www.youtube.com/watch?v=") + v->ytId},
         {QStringLiteral("ytTitle"), v->ytTitle},
         {QStringLiteral("ytChannel"), v->ytChannel},
-        {QStringLiteral("ytDate"), publishedOn.isValid() ? QLocale().toString(publishedOn, QStringLiteral("d MMM yyyy")) : QString()},
+        {QStringLiteral("ytDate"), shortDate(publishedOn)},
         {QStringLiteral("videoLength"), v->duration > 0 ? formatDuration(v->duration) : QString()},
         {QStringLiteral("files"), files},
     };

@@ -18,7 +18,7 @@ Reply request(const QString &url, const QByteArray &body, const QString &token,
               bool asForm, const std::atomic<bool> *cancel, int timeoutMs, const std::function<bool()> &sessionEnded)
 {
     Reply result;
-    if (cancel && *cancel) { result.error = QStringLiteral("Cancelled."); return result; }
+    if (cancel && *cancel) { result.error = QStringLiteral("Canceled."); return result; }
     QNetworkAccessManager net;
     QNetworkRequest req{QUrl(url)};
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::ManualRedirectPolicy);
@@ -44,7 +44,7 @@ Reply request(const QString &url, const QByteArray &body, const QString &token,
     result.status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
     // Never echo a response body, URL or token in an error. Servers may echo
     // request parameters, including the authorization code, on a bad request.
-    if (cancel && *cancel) result.error = QStringLiteral("Cancelled.");
+    if (cancel && *cancel) result.error = QStringLiteral("Canceled.");
     else if (sessionEnded && sessionEnded()) result.error = QStringLiteral("ChatGPT session ended.");
     else if (reply->error() != QNetworkReply::NoError || result.status != 200)
         result.error = QStringLiteral("ChatGPT request failed (HTTP %1, network error %2).")

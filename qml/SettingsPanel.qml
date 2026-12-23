@@ -992,14 +992,14 @@ Popup {
 
                         Text {
                             y: 8
-                            text: "Accent colour"
+                            text: "Accent color"
                             color: Theme.text
                             font.pixelSize: 14
                         }
                         Text {
                             anchors.right: parent.right
                             y: 10
-                            text: App.autoAccent ? "Follows what plays; this colour until then"
+                            text: App.autoAccent ? "Follows what plays; this color until then"
                                 : root.customAccent ? "Custom" : ""
                             color: Theme.textFaint
                             font.pixelSize: 12
