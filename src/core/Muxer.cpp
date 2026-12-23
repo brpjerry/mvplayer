@@ -463,14 +463,14 @@ StillCheck checkStill(const QString &file, bool keyframesOnly, const std::atomic
     // pixel moves by much. Real videos change a large share of their pixels
     // between nearly every pair of samples.
     constexpr int w = 128, h = 72;
-    constexpr int pixelDelta = 16;        // grey levels a pixel must move to count as changed
+    constexpr int pixelDelta = 16;        // gray levels a pixel must move to count as changed
     constexpr double changedShare = 0.004; // share of pixels changed for a pair to count as moving
     constexpr double movingShare = 0.10;   // share of moving pairs below which the video is a still
 
     StillCheck res;
     QStringList args = {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-nostdin")};
     // Decoding only keyframes makes a 4K AV1 file cost under a second. Not
-    // every decoder honours it (VP9 does not); those files are decoded in
+    // every decoder honors it (VP9 does not); those files are decoded in
     // full, which the sample spacing below makes equivalent, just slower.
     if (keyframesOnly)
         args << QStringLiteral("-skip_frame") << QStringLiteral("nokey");

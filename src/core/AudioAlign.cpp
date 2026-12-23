@@ -171,7 +171,7 @@ QVector<FpRun> findRuns(const std::vector<uint32_t> &M, const std::vector<uint8_
 
 inline float dot(const float *a, const float *b, qint64 n)
 {
-    // Eight independent partial sums let the compiler vectorise the loop.
+    // Eight independent partial sums let the compiler vectorize the loop.
     float acc[8] = {0, 0, 0, 0, 0, 0, 0, 0};
     qint64 k = 0;
     for (; k + 8 <= n; k += 8) {
@@ -230,7 +230,7 @@ bool refineLag(const std::vector<float> &M, const std::vector<float> &T, const s
     return std::abs(best) >= kMinCorr && best >= -1.5;
 }
 
-// Keeps 150 Hz to 3 kHz, where a remastered or re-equalised copy still has
+// Keeps 150 Hz to 3 kHz, where a remastered or re-equalized copy still has
 // the waveform of the original. Both signals get the same filter.
 void midBand(std::vector<float> &x)
 {

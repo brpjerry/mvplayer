@@ -156,7 +156,7 @@ Rectangle {
             anchors.bottom: details.top
             anchors.bottomMargin: 10
             // On Windows the window's outer 6 px resize it while it is not
-            // maximised (WindowFrame): the rows and the scroll bar stop
+            // maximized (WindowFrame): the rows and the scroll bar stop
             // short of them, or a press on the bar would resize the window.
             width: parent.width - (WindowFrame.custom ? 6 : 0)
             clip: true

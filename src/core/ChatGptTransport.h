@@ -12,7 +12,7 @@ struct Reply {
     QString error;
     QJsonObject json() const;
 };
-// Bounded, cancellable HTTP exchange; does not follow redirects with credentials.
+// Bounded, cancelable HTTP exchange; does not follow redirects with credentials.
 Reply request(const QString &url, const QByteArray &body = {}, const QString &token = {},
               bool form = false, const std::atomic<bool> *cancel = nullptr, int timeoutMs = 30000,
               const std::function<bool()> &sessionEnded = {});

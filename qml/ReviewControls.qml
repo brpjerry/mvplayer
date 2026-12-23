@@ -46,7 +46,7 @@ Item {
         return b.mapToItem(null, b.width / 2, b.height / 2)
     }
 
-    // The judge's advice: how sure it is, in the colour of its answer.
+    // The judge's advice: how sure it is, in the color of its answer.
     Rectangle {
         id: adviceBadge
         readonly property bool asked: root.judgeOn && root.advice !== undefined && root.advice !== null && root.advice.asked === true
@@ -128,7 +128,7 @@ Item {
             acceptedButtons: Qt.NoButton
         }
         Tooltip {
-            // From the badge's left edge: centred on it, it would leave the grid.
+            // From the badge's left edge: centered on it, it would leave the grid.
             anchors.horizontalCenter: undefined
             x: 0
             text: sameBadge.wanted ? "In the library: " + root.sameTitle.ytTitle : ""

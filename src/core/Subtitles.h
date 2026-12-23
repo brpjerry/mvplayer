@@ -9,7 +9,7 @@ namespace Subtitles {
 
 // Converts YouTube's own subtitle format (srv3). Plain text becomes
 // "<outBase>.srt", which the player styles itself; subtitles that carry
-// colours, sizes or positions become "<outBase>.ass" and keep them.
+// colors, sizes or positions become "<outBase>.ass" and keep them.
 // Returns the file written, or nothing: empty subtitles, or `error`.
 QString convertSrv3(const QString &srv3File, const QString &outBase, QString *error);
 

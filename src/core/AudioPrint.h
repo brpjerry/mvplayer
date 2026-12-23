@@ -6,7 +6,7 @@
 
 #include <atomic>
 
-// Identifies a recording by how it sounds, so a music file is recognised
+// Identifies a recording by how it sounds, so a music file is recognized
 // again after it was moved, renamed, retagged or converted to another format,
 // and two files holding the same recording share one music video.
 namespace AudioPrint {

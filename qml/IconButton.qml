@@ -11,7 +11,7 @@ Item {
     property color color: Theme.textDim
     property color hoverColor: Theme.text
     property bool filled: false        // solid accent disc (primary action)
-    property bool checked: false       // accent-coloured icon on a small accent disc
+    property bool checked: false       // accent-colored icon on a small accent disc
     property real checkedSize: size - 8
     property string tooltip
     property bool tooltipBelow: false
@@ -41,8 +41,8 @@ Item {
     }
 
     // A checked one sits on a smaller soft accent disc, inside the hover
-    // disc: an accent taken from a pale frame can be as grey as the
-    // icons, so colour alone would not say it is on.
+    // disc: an accent taken from a pale frame can be as gray as the
+    // icons, so color alone would not say it is on.
     Rectangle {
         anchors.centerIn: parent
         width: root.checkedSize

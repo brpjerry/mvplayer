@@ -456,7 +456,7 @@ Item {
         enabled: root.shown && (root.anchorAvailable || root.expand > 0)
 
         readonly property real t: 1 - root.expand
-        // Fit inside the rest rectangle, centred (the two only differ in
+        // Fit inside the rest rectangle, centered (the two only differ in
         // shape for videos that are not 16:9).
         readonly property real restScale: Math.min(root.restRect.width / Math.max(1, width),
                                                    root.restRect.height / Math.max(1, height))

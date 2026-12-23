@@ -70,7 +70,7 @@ QStringList searchQueries(const TrackInfo &track);
 // False when one of the two is marked as a version the other is not: a live
 // take, a remix, a cover, ... (the track by its title or album).
 // `artistChannel`: the upload is on the artist's own channel, where a
-// synthesised voice credited in the title is not another version.
+// synthesized voice credited in the title is not another version.
 bool sameVersion(const TrackInfo &track, const QString &videoTitle, bool artistChannel = false);
 
 // Why an upload of this length is not examined for the track, or nothing:

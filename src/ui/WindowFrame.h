@@ -7,15 +7,15 @@ class QQuickWindow;
 
 // On Windows the application draws its own title bar: the system's is removed
 // and the window controls sit in the top bar. The window keeps its native
-// frame styles, so the shadow, rounded corners, snapping and the minimise and
-// maximise animations still come from the system. Elsewhere the window
+// frame styles, so the shadow, rounded corners, snapping and the minimize and
+// maximize animations still come from the system. Elsewhere the window
 // manager's decorations are left alone and this does nothing.
 class WindowFrame : public QObject, public QAbstractNativeEventFilter
 {
     Q_OBJECT
     // True where the application provides the window controls and drag area.
     Q_PROPERTY(bool custom READ custom CONSTANT)
-    // A maximised window hangs over the screen edges by the width of its
+    // A maximized window hangs over the screen edges by the width of its
     // (invisible) resize frame; the content keeps this far from the edges.
     Q_PROPERTY(qreal maximizedInset READ maximizedInset NOTIFY maximizedInsetChanged)
 

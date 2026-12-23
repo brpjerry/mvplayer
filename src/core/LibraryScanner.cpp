@@ -46,7 +46,7 @@ QStringList normaliseRoots(const QStringList &roots)
     return top;
 }
 
-// Whether `path` lies under one of the (normalised) roots.
+// Whether `path` lies under one of the (normalized) roots.
 bool underAny(const QString &path, const QStringList &roots)
 {
     for (const QString &r : roots) {
@@ -334,7 +334,7 @@ Result scan(const QStringList &libraryRoots, const QStringList &lookupRoots, Dat
                         ++res.changed;
                         note(t, want > 0 ? QStringLiteral("lookup") : QStringLiteral("indexed"),
                              want > 0 ? QStringLiteral("now in a video folder or on an album asked for: to be looked up")
-                                  : QStringLiteral("in no video folder and on no album asked for any more: indexed, not looked up"));
+                                  : QStringLiteral("in no video folder and on no album asked for anymore: indexed, not looked up"));
                         continue;
                     }
                 }
@@ -393,7 +393,7 @@ Result scan(const QStringList &libraryRoots, const QStringList &lookupRoots, Dat
 
     // ---- Known tracks whose file is gone -----------------------------------
     // A file that turned up while one of these went missing may be that track
-    // at a new place: the library was reorganised, converted to another
+    // at a new place: the library was reorganized, converted to another
     // format, or is on another device now.
     QVector<TrackInfo> gone;
     for (auto k = known.constBegin(); k != known.constEnd(); ++k) {
@@ -615,7 +615,7 @@ Result scan(const QStringList &libraryRoots, const QStringList &lookupRoots, Dat
 
     // Tracks that left the library, or whose folder is no longer part of
     // it, are kept as absent: if the files come back, by the same path or
-    // recognised at another, they take up their videos and results where
+    // recognized at another, they take up their videos and results where
     // they left them. Their videos stay in the MV library meanwhile.
     // Not those of a folder that is away as a whole: they stay as they are.
     gone.removeIf([&](const TrackInfo &g) { return moved.contains(g.id); });

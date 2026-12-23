@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls.Basic
 import MvPlayer.Core
 
-// Library folders, looks, playback, import behaviour, the channels you
+// Library folders, looks, playback, import behavior, the channels you
 // allowed and denied, and the judge: one tab each.
 Popup {
     id: root
@@ -810,7 +810,7 @@ Popup {
                         }
                     }
 
-                    // Videos whose tracks are in none of the music folders any more.
+                    // Videos whose tracks are in none of the music folders anymore.
                     Item {
                         id: untracked
                         property bool confirming: false
@@ -845,7 +845,7 @@ Popup {
                                 text: untracked.confirming
                                     ? "This deletes the files of " + App.untrackedCount + (App.untrackedCount === 1 ? " video" : " videos") + " for good."
                                     : App.deletionBlocked.length > 0 ? App.deletionBlocked
-                                    : "Their tracks are in none of your music folders any more. They stay in the library until deleted, and are taken up again if the tracks come back."
+                                    : "Their tracks are in none of your music folders anymore. They stay in the library until deleted, and are taken up again if the tracks come back."
                                 color: untracked.confirming ? "#ff5d5d" : Theme.textDim
                                 font.pixelSize: 12
                                 wrapMode: Text.WordWrap
@@ -989,9 +989,9 @@ Popup {
                         }
                     }
 
-                    // Accent colour: a preset or any hue, and Auto, which
-                    // lets what plays colour the interface and keeps the
-                    // chosen colour for when nothing does.
+                    // Accent color: a preset or any hue, and Auto, which
+                    // lets what plays color the interface and keeps the
+                    // chosen color for when nothing does.
                     Item {
                         width: parent.width
                         height: 106

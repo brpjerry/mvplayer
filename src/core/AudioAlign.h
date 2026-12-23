@@ -14,7 +14,7 @@
 // of segments on the video timeline, each mapping sample-accurately onto the
 // track; everything between segments exists only in the video.
 //
-// Nor is an upload always the album master: it is commonly quieter, equalised
+// Nor is an upload always the album master: it is commonly quieter, equalized
 // differently, of inverted polarity, or a few milliseconds longer or shorter
 // over the song. The waveforms are therefore compared in the mid band, by the
 // size of their correlation, and at an offset that is followed as it drifts.
@@ -52,7 +52,7 @@ struct Result {
     // way a weak waveform match can.
     qint64 contourLag = 0;
     double contourCorr = 0;
-    // Set by the importer when the same performance was recognised in another
+    // Set by the importer when the same performance was recognized in another
     // mix: the one segment places the whole track by its offset.
     bool byOffset = false;
     // Where the video stops the song and carries on with it later — a

@@ -12,7 +12,7 @@ struct ITaskbarList3;
 // Windows: previous, play/pause and next under the window's thumbnail on the
 // taskbar, reading from and asking through a MediaSession. They are there
 // while a video is loaded, as the app is on MPRIS; next and previous are
-// greyed out when they would not change the video. Made a child of the
+// grayed out when they would not change the video. Made a child of the
 // window, so it goes with it.
 class TaskbarButtons : public QObject, public QAbstractNativeEventFilter
 {

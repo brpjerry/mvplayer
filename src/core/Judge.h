@@ -107,7 +107,7 @@ public:
     };
     static constexpr int kFrameWidth = 768;
     static constexpr int kCheckWidth = 192;   // the width the frames are compared at
-    static constexpr int kCheckLevels = 24;   // grey levels a pixel must move to count as changed
+    static constexpr int kCheckLevels = 24;   // gray levels a pixel must move to count as changed
     // Five frames from the file at 10, 35, 50, 65 and 90% of it, and the
     // picture check, written under `outDir`.
     static Picture frames(const QString &file, double durationSec, const QString &outDir, const std::atomic<bool> *cancel);

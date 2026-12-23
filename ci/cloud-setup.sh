@@ -8,7 +8,7 @@
 # mirrors through aqtinstall and TagLib is built from its release tarball.
 # Qt goes in /usr/local/Qt6.<version>, which CMake searches by itself for Qt6:
 # no environment variable is needed, which matters because the session's shell
-# may be set up before this script has run. Afterwards:
+# may be set up before this script has run. Afterward:
 #   cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 #   cmake --build build
 #   ci/smoke.sh build

@@ -192,9 +192,9 @@ class AppController : public QObject
     // Empty once one is saved, or the user has taken note of it.
     Q_PROPERTY(QString saveProblem READ saveProblem NOTIFY activityChanged)
 
-    // The accent colour, such as "#ff7a6b": the interface's colour, or,
-    // with autoAccent on, its colour while nothing plays (what plays
-    // gives the colour otherwise: a frame of the video, the album's cover).
+    // The accent color, such as "#ff7a6b": the interface's color, or,
+    // with autoAccent on, its color while nothing plays (what plays
+    // gives the color otherwise: a frame of the video, the album's cover).
     Q_PROPERTY(QString accent READ accent WRITE setAccent NOTIFY appearanceChanged)
     Q_PROPERTY(bool autoAccent READ autoAccent WRITE setAutoAccent NOTIFY appearanceChanged)
     // "auto" (follow the operating system), "dark" or "light"

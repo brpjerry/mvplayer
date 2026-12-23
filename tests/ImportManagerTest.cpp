@@ -434,7 +434,7 @@ class ImportManagerTest : public QObject
             QSqlDatabase::removeDatabase(QStringLiteral("other"));
             return ok;
         }
-        // The library cannot save a change any more, as on a full disk: its
+        // The library cannot save a change anymore, as on a full disk: its
         // first write fails ("first"), its last ("last"), or all of them
         // succeed and saving them does not ("saving"). Or, for changes made
         // on this thread, another program has it ("locked"; it is not waited
@@ -1996,7 +1996,7 @@ private slots:
 
     // Bugs caught: 0, False positives: 0
     // A video is accepted, and that its track is no candidate of another one
-    // any more is not saved: the next scan sees to that, and the other goes.
+    // anymore is not saved: the next scan sees to that, and the other goes.
     // The verdict taken back after that does not bring it up without its file.
     void withdrawalThatIsNotSaved()
     {

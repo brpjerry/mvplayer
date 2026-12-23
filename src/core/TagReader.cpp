@@ -27,7 +27,7 @@ QString toQ(const TagLib::String &s)
 }
 
 // Tags often pack several values into one field ("A;B") as well as using
-// repeated fields. Normalise both to "A; B".
+// repeated fields. Normalize both to "A; B".
 QString joinValues(const TagLib::StringList &values)
 {
     QStringList parts;

@@ -1,7 +1,7 @@
 import QtQuick
 import QtQuick.Shapes
 
-// A single-colour vector icon drawn from 24×24 SVG path data.
+// A single-color vector icon drawn from 24×24 SVG path data.
 Item {
     id: root
 

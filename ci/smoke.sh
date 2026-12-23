@@ -168,12 +168,12 @@ rank() { "$BUILD/mvplayer-import" rank-check "$@" | tr -d '\r'; }
 # Spaces aside: "DJGenki" is "DJ Genki".
 [[ $(rank "Nekroz" "DJ Genki" "07.DJ Genki - Nekroz" "DJGenki") == "the artist's channel, names the artist" ]]
 [[ $(rank "Nekroz" "DJ Genki" "07.DJ Genki - Nekroz" "DJGenki Fan Uploads") == "not trusted, names the artist" ]]
-# A synthesised voice credited on the artist's own channel is not another version; a human singer is.
+# A synthesized voice credited on the artist's own channel is not another version; a human singer is.
 [[ $("$BUILD/mvplayer-import" same-version "Comet" "Comet" "Comet (ft.初音ミク) OFFICIAL MUSIC VIDEO" own | tr -d '\r') == same ]]
 [[ $("$BUILD/mvplayer-import" same-version "Comet" "Comet" "Comet feat. Somebody OFFICIAL MUSIC VIDEO" own | tr -d '\r') == different ]]
 # A rhythm-game replay by its title.
 [[ $(rank "Dance" "Clara" "Player | Clara - Dance [Wild] HDHR 99.34% #1 308pp" "Circle People" verified) == "dropped: game replay, names the artist" ]]
-# A synthesised voice under its other name is the same singer.
+# A synthesized voice under its other name is the same singer.
 [[ $("$BUILD/mvplayer-import" same-version "Comet" "Comet" "Comet (ft.初音ミク) OFFICIAL MUSIC VIDEO" | tr -d '\r') == different ]]
 [[ $("$BUILD/mvplayer-import" same-version "Comet feat. Hatsune Miku" "Comet" "Comet (ft.初音ミク) OFFICIAL MUSIC VIDEO" | tr -d '\r') == same ]]
 # A producer's upload names the producer whoever sings: the singer counts.
@@ -312,8 +312,8 @@ OUT=$(fails "$BUILD/mvplayer-import" --music-dir "$WORK/lib2" --mv-dir "$WORK/mv
 
 echo "== recordings"
 # The same library on a device that keeps it as Opus, under other file names,
-# with one title romanised, plus a second copy of a song under another title.
-# Every file is recognised by its sound. The only new search is for the title
+# with one title romanized, plus a second copy of a song under another title.
+# Every file is recognized by its sound. The only new search is for the title
 # that has not been tried on a recording without a video, and only once.
 [[ $("$BUILD/mvplayer-import" same-recording "$WORK/lib2/A/one.flac" "$WORK/lib2/A/two.flac") == different:* ]]
 mkdir -p "$WORK/lib3/B"
@@ -697,7 +697,7 @@ OUT=$(MVPLAYER_YTDLP="$PREMIUM" timeout 120 "$BUILD/mvplayer-import" --music-dir
 
 echo "== subtitles"
 # YouTube's subtitle format: plain text becomes .srt for the player to style;
-# colours and positions are kept as .ass.
+# colors and positions are kept as .ass.
 cat > "$WORK/plain.srv3" <<'XML'
 <?xml version="1.0" encoding="utf-8" ?><timedtext format="3"><body>
 <p t="1000" d="2000">First &amp; second
@@ -1466,7 +1466,7 @@ OUT=$(chan mvlib43 --music-dir "$WORK/lib27" --reimport "$WORK/lib27"); echo "$O
 [[ "$OUT" == *"Re-imported (Eleven · kept)"* && "$(ask mvlib43 "SELECT review, yt_channel_subs, vouched FROM videos")" == "[(0, -1, 1)]" ]]
 # A video that nobody accepted, on a channel that is not known as the
 # artist's (one that was allowed when the video was taken, say, and is not
-# any more): listened to all the same, and since the channel cannot be told
+# anymore): listened to all the same, and since the channel cannot be told
 # to be the artist's, it goes back to review rather than out of the library.
 sql mvlib31 "UPDATE videos SET vouched = 0"
 old_library mvlib31

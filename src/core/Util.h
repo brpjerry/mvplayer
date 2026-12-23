@@ -65,7 +65,7 @@ bool replaceFile(const QString &from, const QString &to);
 // Makes a string safe to use as a single path component on Linux, Windows and macOS.
 QString sanitizeFileName(const QString &name, int maxLen = 120);
 
-// Lower-cased, NFKC-normalised text for case/width-insensitive matching.
+// Lower-cased, NFKC-normalized text for case/width-insensitive matching.
 QString foldText(const QString &s);
 
 QString formatDuration(double seconds);
@@ -76,7 +76,7 @@ QString formatDuration(double seconds);
 QString shortDate(QDate date, const QLocale &locale = QLocale());
 
 // Calls `quit` on the main thread when the process is asked to stop (Ctrl+C,
-// session logout, `kill`), so running imports are cancelled and cleaned up
+// session logout, `kill`), so running imports are canceled and cleaned up
 // instead of being cut off. Call once, after the application object exists.
 void quitOnTerminationSignals(std::function<void()> quit);
 

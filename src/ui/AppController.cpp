@@ -199,7 +199,7 @@ AppController::AppController(const AppOptions &options, QObject *parent)
     m_cfg.pauseBaseSecs = m_settings->value(QStringLiteral("import/pauseSeconds"), m_cfg.pauseBaseSecs).toInt();
     if (qEnvironmentVariableIsSet("MVPLAYER_PAUSE_SECS"))
         m_cfg.pauseBaseSecs = qEnvironmentVariableIntValue("MVPLAYER_PAUSE_SECS");
-    // ui/accent was "auto" or a colour; now the colour and ui/autoAccent apart.
+    // ui/accent was "auto" or a color; now the color and ui/autoAccent apart.
     m_autoAccent = m_settings->value(QStringLiteral("ui/autoAccent"), m_autoAccent).toBool();
     const QString accent = m_settings->value(QStringLiteral("ui/accent"), m_accent).toString();
     if (accent == QLatin1String("auto")) {
@@ -209,7 +209,7 @@ AppController::AppController(const AppOptions &options, QObject *parent)
     } else if (!accent.isEmpty()) {
         m_accent = accent;
         if (!m_settings->contains(QStringLiteral("ui/autoAccent"))) {
-            m_autoAccent = false; // a colour chosen before was a fixed one
+            m_autoAccent = false; // a color chosen before was a fixed one
             m_settings->setValue(QStringLiteral("ui/autoAccent"), false);
         }
     }
@@ -1724,7 +1724,7 @@ QString AppController::statusText() const
 
 void AppController::setAccent(const QString &accent)
 {
-    if (accent == QLatin1String("auto")) { // as the setting once was spelt
+    if (accent == QLatin1String("auto")) { // as the setting once was spelled
         setAutoAccent(true);
         return;
     }

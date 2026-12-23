@@ -74,7 +74,7 @@ QString assTime(qint64 ms)
         .arg(ms % 1000 / 10, 2, 10, QLatin1Char('0'));
 }
 
-// ASS writes colours as BBGGRR.
+// ASS writes colors as BBGGRR.
 QString assColor(const QString &rrggbb)
 {
     return rrggbb.mid(4, 2) + rrggbb.mid(2, 2) + rrggbb.mid(0, 2);
@@ -279,7 +279,7 @@ QString pickLanguage(const QStringList &available, const QString &wanted)
         if (l.compare(wanted, Qt::CaseInsensitive) == 0)
             return l;
     }
-    // A regional or labelled variant: "en-GB", "en-AAj-uoGhMZA".
+    // A regional or labeled variant: "en-GB", "en-AAj-uoGhMZA".
     for (const QString &l : std::as_const(sorted)) {
         if (l.startsWith(wanted + QLatin1Char('-'), Qt::CaseInsensitive))
             return l;

@@ -24,7 +24,7 @@ Item {
 
     implicitHeight: 20
 
-    // While dragging, and briefly afterwards until the player catches up,
+    // While dragging, and briefly afterward until the player catches up,
     // show where the user put the handle rather than the reported position.
     property real dragFraction: 0
     property bool holding: false

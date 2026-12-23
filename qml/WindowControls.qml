@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Window
 import MvPlayer.Core
 
-// Minimise, maximise and close, for platforms where the application draws
+// Minimize, maximize and close, for platforms where the application draws
 // its own title bar (see WindowFrame).
 Row {
     id: root

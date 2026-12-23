@@ -112,8 +112,8 @@ Item {
             Behavior on scale { NumberAnimation { duration: Theme.slow; easing.type: Easing.OutBack; easing.overshoot: 1.4 } }
             Icon {
                 // The play glyph's own box already sits right of the
-                // icon's centre (x 8..19 of 24), as on the control bar's
-                // button; the replay glyph is centred in its box.
+                // icon's center (x 8..19 of 24), as on the control bar's
+                // button; the replay glyph is centered in its box.
                 anchors.centerIn: parent
                 path: root.current ? Icons.replay : Icons.play
                 size: root.current ? 26 : 28
