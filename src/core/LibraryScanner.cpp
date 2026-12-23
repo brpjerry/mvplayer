@@ -243,7 +243,6 @@ Result scan(const QStringList &libraryRoots, const QStringList &lookupRoots, Dat
     };
     const QHash<QString, TrackInfo> known = db.tracksByPath();
     const QStringList &exts = TagReader::audioExtensions();
-    const qint64 now = QDateTime::currentSecsSinceEpoch();
     const auto cancelled = [cancel] { return cancel && cancel->load(); };
     QSet<QString> dirs;
     QSet<QString> seen;
@@ -361,8 +360,12 @@ Result scan(const QStringList &libraryRoots, const QStringList &lookupRoots, Dat
                 continue;
             }
 
-            // A file modified within the last few seconds may still be copying.
-            if (now - mtime < 3) {
+            // A file modified within the last few seconds may still be copying
+            // (or the next few: a share's clock is seldom quite this one's).
+            // One dated further ahead would be "still copying" until then: it
+            // is read like any other, and again when its size or time changes.
+            // (By the time it is now: the walk may have begun a while ago.)
+            if (std::abs(QDateTime::currentSecsSinceEpoch() - mtime) < 3) {
                 res.unsettled = true;
                 if (old != known.constEnd())
                     current.insert(old->id, *old);
