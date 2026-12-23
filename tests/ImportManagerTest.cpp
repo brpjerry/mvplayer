@@ -935,27 +935,36 @@ private slots:
     // on the artist's own channel; and by score where none names it.
     void replaceSearchListensToTheSongFirst_data()
     {
+        QTest::addColumn<QString>("title");     // the track's
+        QTest::addColumn<QString>("others");    // what the artist's other songs are called, with a number
         QTest::addColumn<QString>("reuploads"); // the title both re-uploads have
         QTest::addColumn<QStringList>("heard");
         QTest::addColumn<QStringList>("offered");
-        QTest::newRow("re-uploads name the song") << QStringLiteral("Ann - Beta")
+        QTest::newRow("re-uploads name the song") << QStringLiteral("Beta") << QStringLiteral("Other") << QStringLiteral("Ann - Beta")
             << QStringList{QStringLiteral("again"), QStringLiteral("lyrics"), QStringLiteral("song9"), QStringLiteral("song1"),
                            QStringLiteral("song2"), QStringLiteral("song3"), QStringLiteral("song4"), QStringLiteral("song5")}
             << QStringList{QStringLiteral("again"), QStringLiteral("lyrics")};
-        QTest::newRow("no upload names it") << QStringLiteral("Ann - B side")
+        // (Not named by what has its title inside a longer word.)
+        QTest::newRow("a short title") << QStringLiteral("One") << QStringLiteral("Someone") << QStringLiteral("Ann - One")
+            << QStringList{QStringLiteral("again"), QStringLiteral("lyrics"), QStringLiteral("song9"), QStringLiteral("song1"),
+                           QStringLiteral("song2"), QStringLiteral("song3"), QStringLiteral("song4"), QStringLiteral("song5")}
+            << QStringList{QStringLiteral("again"), QStringLiteral("lyrics")};
+        QTest::newRow("no upload names it") << QStringLiteral("Beta") << QStringLiteral("Other") << QStringLiteral("Ann - B side")
             << QStringList{QStringLiteral("song9"), QStringLiteral("song1"), QStringLiteral("song2"), QStringLiteral("song3"),
                            QStringLiteral("song4"), QStringLiteral("song5"), QStringLiteral("song6"), QStringLiteral("song7")}
             << QStringList{};
     }
     void replaceSearchListensToTheSongFirst()
     {
+        QFETCH(QString, title);
+        QFETCH(QString, others);
         QFETCH(QString, reuploads);
         qputenv("MVPLAYER_NO_MUSICBRAINZ", "1");
         const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_NO_MUSICBRAINZ"); });
         Library lib;
         const FakeSite site(lib.tmp.filePath(QStringLiteral("site")));
         const QString beta = lib.music + QStringLiteral("/beta.flac");
-        QVERIFY(writeFlac(beta, 392, QStringLiteral("Beta"), QStringLiteral("Ann"), QStringLiteral("Two")));
+        QVERIFY(writeFlac(beta, 392, title, QStringLiteral("Ann"), QStringLiteral("Two")));
         ImportSettings settings = lib.settings();
         settings.skipStillImages = false;
         lib.importer->setSettings(settings);
@@ -968,7 +977,7 @@ private slots:
         // without a word against it.
         QVector<FakeSite::Upload> uploads{{QStringLiteral("lyrics"), reuploads + QStringLiteral(" (lyrics)"), QStringLiteral("Somebody"), false}};
         for (int i = 1; i <= 9; ++i)
-            uploads << FakeSite::Upload{QStringLiteral("song%1").arg(i), QStringLiteral("Ann - Other %1").arg(i) + (i == 9 ? QStringLiteral(" MV") : QString()), QStringLiteral("Ann"), true};
+            uploads << FakeSite::Upload{QStringLiteral("song%1").arg(i), QStringLiteral("Ann - %1 %2").arg(others).arg(i) + (i == 9 ? QStringLiteral(" MV") : QString()), QStringLiteral("Ann"), true};
         uploads << FakeSite::Upload{QStringLiteral("again"), reuploads, QStringLiteral("Somebody else"), false};
         QVERIFY(site.ready() && site.list(uploads));
         for (const QString &video : {QStringLiteral("lyrics"), QStringLiteral("again")})

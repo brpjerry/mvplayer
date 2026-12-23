@@ -180,7 +180,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
   <p>How a track in the music library comes to have a music video, to wait for your verdict on one, or to have none. One decision tree per stage of a lookup. This page is the reference, and a rule changes here first. A change is proposed in a copy of this page, additions in green and removals in red; once it is approved the marks come off, it becomes this page, and the code in <code>src/core</code> follows. Where the two disagree, that is a bug in one of them.</p>
   <p class="proposal" hidden>Proposed changes to the rules: <ins>additions</ins> and <del>removals</del>. Not approved yet; the code has not changed.</p>
   <p class="lede">These are the rules in <b>rules mode</b>. With the judge on (Settings → Judge), <a href="import-rules-judge.html">its own page</a> says what runs the lookup in its place (judge mode) or what the advice on a card is (advice mode); what stays of this page is listed there.</p>
-  <div class="stamp">Transcribed from the code on 2026-12-22 · every rule names where it lives · ids (A2, D5.2) are stable, for pointing at</div>
+  <div class="stamp">Transcribed from the code on 2026-12-23 · every rule names where it lives · ids (A2, D5.2) are stable, for pointing at</div>
   <div class="legend" aria-label="Legend">
     <span><span class="q">A question</span> its answers hang below</span>
     <span><span class="out ok">has its video</span></span>
@@ -244,7 +244,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
     <li><div class="row"><span class="q">How the last lookup ended</span></div>
       <ul>
         <li id="A6"><div class="row"><a class="id" href="#A6">A6</a><span class="when">No video found</span><span class="out later">again after 14 days</span>
-          <span class="why">Or at once with "Retry tracks without a video". A recording whose files carry several titles (original script and romanised) is searched under each title that has not been tried.</span></div></li>
+          <span class="why">Or at once with "Retry tracks without a video". A recording whose files carry several titles (original script and romanized) is searched under each title that has not been tried.</span></div></li>
         <li id="A7"><div class="row"><a class="id" href="#A7">A7</a><span class="when">Could not finish (failed)</span><span class="out later">again after 30 minutes</span>
           <span class="why">Doubling with every attempt, 14 days at most. A lookup that could not finish is never taken for "no video".</span></div></li>
         <li id="A8"><div class="row"><a class="id" href="#A8">A8</a><span class="when">Postponed by a pause</span><span class="out later">when the pause ends</span><span class="why">The track is put back untouched: see <a href="#I">I</a>.</span></div></li>
@@ -291,7 +291,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
         <li id="B7"><div class="row"><a class="id" href="#B7">B7</a><span class="when">The file carries a MusicBrainz recording id</span><span class="out go">that recording</span>
           <span class="why">As MusicBrainz Picard tags a file (<code>MUSICBRAINZ_TRACKID</code>).</span></div></li>
         <li id="B15"><div class="row"><a class="id" href="#B15">B15</a><span class="when">AcoustID knows the sound of the file</span><span class="out go">the recordings it names, where it is sure, of the track's length</span>
-          <span class="why">By the fingerprint the library made of the file (A1), against the fingerprints people have submitted: AcoustID names the recordings on MusicBrainz that sound so. Sure: a score of at least <span class="num">0.9</span>, in every result that has one; within <span class="num">10 s</span> of the track's length where it knows that. Of 105 tracks in one library AcoustID knew 92, every best answer scoring 0.95 or more, and for 35 of them nothing else found a recording: mostly a romanised tag where MusicBrainz names the artist in Japanese ("Mizuki Nana", 水樹奈々). An answer can name a wrong recording beside the right ones (one named a Bing Crosby song beside Marty Robbins's "Cool Water"): what is listened to for it is then not the song (R0).</span></div></li>
+          <span class="why">By the fingerprint the library made of the file (A1), against the fingerprints people have submitted: AcoustID names the recordings on MusicBrainz that sound so. Sure: a score of at least <span class="num">0.9</span>, in every result that has one; within <span class="num">10 s</span> of the track's length where it knows that. Of 105 tracks in one library AcoustID knew 92, every best answer scoring 0.95 or more, and for 35 of them nothing else found a recording: mostly a romanized tag where MusicBrainz names the artist in Japanese ("Mizuki Nana", 水樹奈々). An answer can name a wrong recording beside the right ones (one named a Bing Crosby song beside Marty Robbins's "Cool Water"): what is listened to for it is then not the song (R0).</span></div></li>
         <li id="B16"><div class="row"><a class="id" href="#B16">B16</a><span class="when">AcoustID cannot be reached</span><span class="out go">the other ways, this time</span>
           <span class="why">Not a failure of the lookup. What MusicBrainz then says is kept for a day (B14), so that AcoustID is asked again.</span></div></li>
         <li id="B8"><div class="row"><a class="id" href="#B8">B8</a><span class="when">The file carries an ISRC that MusicBrainz knows</span><span class="out go">its recordings of the track's length</span>
@@ -336,7 +336,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
         <li id="C1"><div class="row"><a class="id" href="#C1">C1</a><span class="when">Its title has the marks of a rhythm-game replay</span><span class="out no">dropped: game replay</span>
           <span class="why">Mod strings (HDHR, HDDT), a pp score, an FC percentage.</span></div></li>
         <li id="C2"><div class="row"><a class="id" href="#C2">C2</a><span class="when">Its channel is "<i>Artist</i> - Topic"</span><span class="out no">dropped: auto-generated art track</span>
-          <span class="why">A still image over the audio. Where its title carries the track's, the channel's name is one more name of the artist for this lookup (the tag may be romanised and YouTube's name not).</span></div></li>
+          <span class="why">A still image over the audio. Where its title carries the track's (whole words, as for the score), the channel's name is one more name of the artist for this lookup (the tag may be romanized and YouTube's name not).</span></div></li>
         <li id="C3"><div class="row"><a class="id" href="#C3">C3</a><span class="when">Shorter than <span class="num">half</span> the track</span><span class="out no">dropped: under half the track's length</span>
           <span class="why">The ninety seconds used as a show's opening, against the whole song. That is the video of the "TV size" track, which is looked up in its own right (A2).</span></div></li>
         <li id="C4"><div class="row"><a class="id" href="#C4">C4</a><span class="when">Longer than <span class="num">2×</span> the track, or by more than <span class="num">4 min</span></span><span class="out no">dropped: duration mismatch</span></div></li>
@@ -373,7 +373,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
   <h3>Score</h3>
   <table>
     <tr><th>Points</th><th>For</th></tr>
-    <tr><td class="n">+40</td><td>the track's title in the upload's title, whole (else up to +30 for the share of its words found)</td></tr>
+    <tr><td class="n">+40</td><td>the track's title in the upload's title, whole words only: "One" is not in "Someone". A title in a script written without spaces counts anywhere (else up to +30 for the share of its words found). Of 14,432 results of 1,445 lookups 22 had the title only inside a longer word; without the score for it, the four best stay the same in each lookup</td></tr>
     <tr><td class="n">+20</td><td>an artist's name in the title or in the channel's name; <b>+15</b> more when it is in the channel's name</td></tr>
     <tr><td class="n">+25</td><td>a verified channel</td></tr>
     <tr><td class="n">+10</td><td>an official word in the title</td></tr>
@@ -397,7 +397,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
       <ul>
         <li id="D0"><div class="row"><a class="id" href="#D0">D0</a><span class="when">You turned it down for this track</span><span class="out no">not offered again</span></div></li>
         <li id="D6"><div class="row"><a class="id" href="#D6">D6</a><span class="when">Only on a re-import: it is the track's own video, or one under review it is a candidate of, and the library did not keep its channel's id or its subscriber count</span><span class="out go">the upload's page is read for them, once</span>
-          <span class="why">Videos from before these were kept. One request, nothing downloaded, and what it says is kept from then on. The id is how a channel is known as the artist's by MusicBrainz or because you allowed it (R5), and how a channel you denied is told (D8): without it, a channel under a name the track's tags do not carry was not recognised, and the video was not the track's own recording by today's rules. YouTube refuses: pause, track postponed (I5). The upload is gone from YouTube: judged on what is known.</span></div></li>
+          <span class="why">Videos from before these were kept. One request, nothing downloaded, and what it says is kept from then on. The id is how a channel is known as the artist's by MusicBrainz or because you allowed it (R5), and how a channel you denied is told (D8): without it, a channel under a name the track's tags do not carry was not recognized, and the video was not the track's own recording by today's rules. YouTube refuses: pause, track postponed (I5). The upload is gone from YouTube: judged on what is known.</span></div></li>
         <li id="D7"><div class="row"><a class="id" href="#D7">D7</a><span class="when">"Ignore small channels" is on, and its channel is known to have fewer subscribers than the limit, and is neither verified nor one you allowed (<a href="#G7">G7</a>), and MusicBrainz does not link the upload to the track (B11)</span><span class="out no">dropped: a small channel</span>
           <span class="why"><span class="num">5,000</span>, unless you set another limit; the switch and the limit are in Settings. Somebody's re-upload of a song comes from a small channel. The count is on the upload's page, not in the search results: a new upload's is read with its audio (D1.12), the library keeps it for every video it brings in, and D6 reads it for older ones. Not known, or hidden by the channel: not dropped. A verified channel is not dropped whatever its size: an artist's own channel can be a small one. Nor is an upload that YouTube lists under several channels ("A and B"): it is enough that one of them meets the limit, and for such an upload the page gives no count to go by (the first channel's "7.43 million" is read as 743, the others' are not given). Nor is an upload from a channel you allowed (G7): a label's channel, or an artist's own, can be small and not verified. Allowing a channel answers both questions at once: whose it is, and whether its size counts against it. So does MusicBrainz, for the one upload it links as the track's music video (B11): a small artist's channel is where a small artist's video is. On a re-import the track's own video goes (H4), and the track is no longer a candidate of such a video under review.</span></div></li>
         <li id="D8"><div class="row"><a class="id" href="#D8">D8</a><span class="when">It is in the library, and its channel turns out to be one you denied</span><span class="out no">dropped: a channel you denied</span>
@@ -432,8 +432,8 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
         <li id="D1.9"><div class="row"><a class="id" href="#D1.9">D1.9</a><span class="q">Is the picture a still image?</span> <span class="why">Asked when "Skip still-image videos" is on, of YouTube's smallest stream; the answer is remembered per upload.</span></div>
           <ul>
             <li><div class="row"><span class="when">Fewer than <span class="num">10%</span> of the sampled frame pairs change</span><span class="out no">dropped: a still image</span>
-              <span class="why">Frames at least 2 s apart; a pair counts as changed when <span class="num">0.4%</span> of its pixels move by more than 16 grey levels.</span></div></li>
-            <li><div class="row"><span class="when">The picture cannot be fetched or analysed</span><span class="out later">undecided: counts at E6</span><span class="why">A video whose picture was not looked at is never taken.</span></div></li>
+              <span class="why">Frames at least 2 s apart; a pair counts as changed when <span class="num">0.4%</span> of its pixels move by more than 16 gray levels.</span></div></li>
+            <li><div class="row"><span class="when">The picture cannot be fetched or analyzed</span><span class="out later">undecided: counts at E6</span><span class="why">A video whose picture was not looked at is never taken.</span></div></li>
             <li id="D1.10"><div class="row"><a class="id" href="#D1.10">D1.10</a><span class="when">It moves, and it fits</span><span class="out ok">fits outright: listening ends, E1</span></div></li>
             <li id="D1.11"><div class="row"><a class="id" href="#D1.11">D1.11</a><span class="when">It moves, and it is a candidate for review</span><span class="out review">kept as a candidate; the next upload is listened to</span></div></li>
           </ul>
@@ -514,7 +514,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
 <section id="R">
   <header>
     <h2><span class="tag">R</span> Definitions the trees lean on</h2>
-    <p>Two measures come from laying the track against an upload's audio. <b>Fingerprints</b> say how much of the two is recognisably the same song. The <b>waveform</b> says how much is demonstrably the same recording, as a share of the shorter of the two. A third, the <b>fit</b>, says how close the two waveforms are: R9.</p>
+    <p>Two measures come from laying the track against an upload's audio. <b>Fingerprints</b> say how much of the two is recognizably the same song. The <b>waveform</b> says how much is demonstrably the same recording, as a share of the shorter of the two. A third, the <b>fit</b>, says how close the two waveforms are: R9.</p>
     <div class="where">ImportManager.cpp: audioMatches · audioReplaceable · fitted · ownRecording · sameRecordingAs · libraryIsBetter · AudioAlign likeness</div>
   </header>
   <div class="defs">
@@ -554,7 +554,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
       <ul>
         <li>a version word (live, remix, cover, acoustic …) is in the upload's title and not in the track's title or album, or the other way round;</li>
         <li>one names a version the other does not: "(English Ver.)", "Rap version". "Full ver." does not count, and a version only the album is named after need not be in the upload's title;</li>
-        <li>the upload credits a singer the track does not have: feat., CV, Vo. A synthesised voice is known by both its names, and on the artist's own channel is not another version.</li>
+        <li>the upload credits a singer the track does not have: feat., CV, Vo. A synthesized voice is known by both its names, and on the artist's own channel is not another version.</li>
       </ul></div>
 
 
@@ -656,7 +656,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
   <header>
     <h2><span class="tag">G</span> Your verdict on a video under review</h2>
     <p>A card is one video under review, with its candidate tracks: the tracks whose video it could be. A track can be a candidate of several cards. Your verdict is what makes it one track, one video.</p>
-    <div class="where">ImportManager::approveVideo · rejectVideo · undoVerdict · allowChannel · denyChannel · candidatesInOrder · withdraw · Muxer::keepAudio</div>
+    <div class="where">ImportManager::approveVideo · rejectVideo · deleteUntracked · undoVerdict · allowChannel · denyChannel · candidatesInOrder · withdraw · Muxer::keepAudio</div>
   </header>
   <div class="scroll">
   <ul class="tree">
@@ -780,7 +780,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
     <li><div class="row"><span class="q">Where the upload comes from</span></div>
       <ul>
         <li id="J1"><div class="row"><a class="id" href="#J1">J1</a><span class="when">The dialog's search</span><span class="out go">up to 3 uploads that are the track by ear</span>
-          <span class="why">Searched as in B. Of the results not dropped on sight (C1–C6), the best <span class="num">8</span> are listened to, those with the track's title in theirs before all others, each group by score: the song (R0), not interrupted, not a still image. Not the video it has now, and not one you turned down. By score alone, everything on the artist's own channel came before a re-upload that names the song: for one track all 8 were other songs of the artist, the search offered nothing, and a re-upload it had found but not listened to was the song.</span></div></li>
+          <span class="why">Searched as in B. Of the results not dropped on sight (C1–C6), the best <span class="num">8</span> are listened to, those with the track's title in theirs (whole words, as for the score) before all others, each group by score: the song (R0), not interrupted, not a still image. Not the video it has now, and not one you turned down. By score alone, everything on the artist's own channel came before a re-upload that names the song: for one track all 8 were other songs of the artist, the search offered nothing, and a re-upload it had found but not listened to was the song.</span></div></li>
         <li id="J2"><div class="row"><a class="id" href="#J2">J2</a><span class="when">A link or id you paste</span><span class="out go">judged the same way</span>
           <span class="why">One that does not sound like the track asks "Are you sure?"; taken all the same, it keeps its own audio.</span></div></li>
       </ul>
@@ -823,7 +823,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
     <tr><td class="n">15%</td><td>by which the track's quality must exceed YouTube's, for the video to play the track's audio</td><td>R6</td><td><code>libraryIsBetter</code></td></tr>
     <tr><td class="n">5,000</td><td>subscribers under which a channel's uploads are ignored, unless it is verified, one of several the upload is listed under, or a channel you allowed; yours to set, or to switch off</td><td>D7</td><td><code>ImportSettings minSubscribers</code></td></tr>
     <tr><td class="n">none</td><td>channels you allowed, each an artist's channel for every track; and channels you denied, whose uploads are never taken; yours to list</td><td>R5, D7, G7, G8, C10</td><td><code>Database channelLists</code></td></tr>
-    <tr><td class="n">10% · 0.4% · 16</td><td>moving frame pairs; changed pixels; grey levels</td><td>D1.9</td><td><code>Muxer::checkStill</code></td></tr>
+    <tr><td class="n">10% · 0.4% · 16</td><td>moving frame pairs; changed pixels; gray levels</td><td>D1.9</td><td><code>Muxer::checkStill</code></td></tr>
     <tr><td class="n">30 min</td><td>downloads go straight to the account after a bot check</td><td>I4</td><td><code>YtDlp::run</code></td></tr>
     <tr><td class="n">8 · 10 min · 2 h</td><td>failures that pause the queue; first pause; longest pause</td><td>I5</td><td><code>kFailStreakLimit · pauseBaseSecs · kMaxPauseSecs</code></td></tr>
   </table>
@@ -840,7 +840,7 @@ del { background: var(--bad-soft); color: var(--bad); text-decoration: line-thro
   <b>Label words</b> in a channel's name (C7): music, records, record, entertainment, label, レコード, ミュージック, エンタテインメント.<br>
   <b>Audio-only variants</b> (A3): instrumental, inst, off vocal, offvocal, karaoke, カラオケ, backing track.<br>
   <b>Talk titles</b> (A4): mc, talk, トーク, banter, stage banter, speech, interview, インタビュー, commentary, audio commentary, コメンタリー, voice drama, ボイスドラマ, メンバー紹介, band introduction(s), encore call, applause, 挨拶, ごあいさつ.<br>
-  <b>Synthesised voices</b> (R3), each by all its names: 初音ミク / Hatsune Miku, 鏡音リン, 鏡音レン, 巡音ルカ, GUMI, 可不 / KAFU, 重音テト, 裏命 / RIME, 星界, 狐子, 羽累, 結月ゆかり, 歌愛ユキ, ずんだもん, flower.<br>
+  <b>Synthesized voices</b> (R3), each by all its names: 初音ミク / Hatsune Miku, 鏡音リン, 鏡音レン, 巡音ルカ, GUMI, 可不 / KAFU, 重音テト, 裏命 / RIME, 星界, 狐子, 羽累, 結月ゆかり, 歌愛ユキ, ずんだもん, flower.<br>
   <b>Refusals that pause</b> (I5): "HTTP Error 429", "too many requests", "not a bot", "rate-limited", "try again later".</p>
 </section>
 

@@ -44,11 +44,26 @@ bool hasWord(const QString &tok, const QString &word)
     return tok.contains(QLatin1Char(' ') + word + QLatin1Char(' '));
 }
 
-// Whole-word match for space-delimited scripts, substring match for CJK.
+// A letter of a script that is written without spaces between its words, or
+// whose words run on (Korean, whose single letters fold to below the CJK range).
+bool unspaced(QChar c)
+{
+    switch (c.script()) {
+    case QChar::Script_Hangul:
+    case QChar::Script_Thai:
+    case QChar::Script_Lao:
+    case QChar::Script_Khmer:
+    case QChar::Script_Myanmar:
+        return true;
+    default:
+        return c.unicode() >= 0x2E80; // CJK
+    }
+}
+
+// Whole-word match for space-delimited scripts, substring match for the rest.
 bool hasTerm(const QString &tok, const QString &term)
 {
-    const bool cjk = std::any_of(term.begin(), term.end(), [](QChar c) { return c.unicode() >= 0x2E80; });
-    return cjk ? tok.contains(term) : hasWord(tok, term);
+    return std::any_of(term.begin(), term.end(), unspaced) ? tok.contains(term) : hasWord(tok, term);
 }
 
 // Versions of a song that are not "the music video". A result carrying one of
@@ -386,7 +401,7 @@ bool Matcher::namesTitle(const TrackInfo &track, const QString &videoTitle)
 bool Matcher::hasTitle(const TrackInfo &track, const QString &videoTitle)
 {
     const QString title = tokens(track.title).trimmed();
-    return !title.isEmpty() && tokens(videoTitle).contains(title);
+    return !title.isEmpty() && hasTerm(tokens(videoTitle), title);
 }
 
 bool Matcher::namesArtist(const TrackInfo &track, const QString &videoTitle, const QString &channel)
