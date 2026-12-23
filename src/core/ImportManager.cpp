@@ -98,7 +98,6 @@ bool moveFile(const QString &from, const QString &to)
         return false;
     const QString part = to + QStringLiteral(".part");
     const bool replaces = QFile::exists(to);
-    QFile::remove(part);
     if (!QFile::copy(from, part))
         return false;
     std::filesystem::rename(filesystemPath(part), filesystemPath(to), ec);
@@ -493,6 +492,12 @@ QString ImportManager::undoLabel() const
     return m_undo ? m_undo->label : QString();
 }
 
+bool ImportManager::undoIsOrphan() const
+{
+    QMutexLocker lock(&m_undoMutex);
+    return m_undo && m_undo->verdict == QLatin1String("orphan");
+}
+
 void ImportManager::beginUndo(int step, const QString &verdict, const QString &label)
 {
     m_recording = std::make_unique<Undo>();
@@ -526,7 +531,7 @@ void ImportManager::recordVideo(const VideoInfo &v)
 
 bool ImportManager::setAside(Undo &undo, qint64 videoId, const QString &path, bool copy)
 {
-    if (path.isEmpty() || !QFile::exists(path))
+    if (!QFileInfo(path).isFile())
         return false;
     // By numbers no other step has: the last one's files are still there,
     // and may be of the same video. (Nor by the file's name, which can be as
@@ -725,7 +730,9 @@ bool ImportManager::putFilesBack(const Undo &undo, const QSet<qint64> &notBack)
     std::stable_partition(files.begin(), files.end(), [&](const Undo::File &f) { return undo.deleted.contains(f.videoId); });
     for (qsizetype i = 0; i < files.size(); ++i) {
         QDir().mkpath(QFileInfo(files.at(i).path).absolutePath());
-        if (moveFile(files.at(i).aside, files.at(i).path))
+        // (What has come to the place of a deleted one is not Undo's to replace.)
+        const bool taken = undo.deleted.contains(files.at(i).videoId) && QFile::exists(files.at(i).path);
+        if (!taken && moveFile(files.at(i).aside, files.at(i).path))
             continue;
         qWarning().noquote() << "[review] cannot put back" << files.at(i).path << "from" << files.at(i).aside;
         while (--i >= 0)

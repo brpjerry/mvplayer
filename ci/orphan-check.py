@@ -111,6 +111,10 @@ def main():
         delete(title)
         check(title + " deleted", named, "Deleted “%s”" % title)
     check("none left", lambda: (titles(), files(), len(os.listdir(aside))), ([], [], 3))
+    # (Back in the library, there is still a way to it.)
+    player("section library")
+    player("click " + place("section-button orphans"))
+    check("the section is still there", lambda: player.state()["section"], "orphans")
     undo()
     check("only the last is taken back", lambda: (titles(), files(), player.state()["orphanCount"]), (["One"], ["One 3"], 1))
 

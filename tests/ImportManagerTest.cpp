@@ -1413,6 +1413,7 @@ private slots:
         TrackInfo stranger = lib.db->tracksByPath().value(two);
         lib.db->setRecording(stranger.id, lib.db->newRecording());
         lib.db->rejectVideoFor(lib.db->tracksByPath().value(two), QStringLiteral("other"));
+        QVERIFY(!lib.db->videoRejectedFor(lib.db->tracksByPath().value(two), QStringLiteral("no")));
         const qint64 video = lib.giveWholeVideo(two, QStringLiteral("two"));
         stranger = lib.db->tracksByPath().value(two);
         QVERIFY(video == orphan && stranger.id == was.id && stranger.recording == 1);
@@ -1428,6 +1429,7 @@ private slots:
         const TrackInfo gone = lib.db->tracksByPath().value(one);
         QVERIFY(gone.absent && gone.id != stranger.id && gone.recording != stranger.recording && gone.videoId == back->id);
         QVERIFY(lib.db->videoRejectedFor(gone, QStringLiteral("no")) && !lib.db->videoRejectedFor(gone, QStringLiteral("other")));
+        QVERIFY(!lib.db->videoRejectedFor(stranger, QStringLiteral("no")) && lib.db->videoRejectedFor(stranger, QStringLiteral("other")));
         QVERIFY(writeSong(one));
         QVERIFY(lib.settle());
         QVERIFY(lib.videoOf(one) && lib.videoOf(one)->id == back->id && lib.videoOf(two)->id == video);
@@ -1658,6 +1660,14 @@ private slots:
         QVERIFY(refused());
         QCOMPARE(lib.asideFiles(), 0);
         QVERIFY(QDir(lib.asideFolder()).removeRecursively());
+        // (A folder where its picture was is not taken for that.)
+        {
+            const QString picture = lib.db->video(orphan)->thumb;
+            QVERIFY(QFile::rename(picture, lib.tmp.filePath(QStringLiteral("picture"))) && QDir().mkpath(picture + QStringLiteral("/kept")));
+            QVERIFY(!lib.importer->deleteUntracked(orphan) && !lib.importer->undoAvailable() && lib.db->video(orphan));
+            QVERIFY(QDir(picture).exists(QStringLiteral("kept")) && QDir().rmdir(picture + QStringLiteral("/kept")) && QDir().rmdir(picture));
+            QVERIFY(QFile::rename(lib.tmp.filePath(QStringLiteral("picture")), picture));
+        }
 
         // The first of them, and the last: none is put back without the rest.
         const QString folder = QFileInfo(lib.db->video(orphan)->path).absolutePath(), thumb = lib.db->video(orphan)->thumb;
@@ -1673,6 +1683,14 @@ private slots:
         QVERIFY(!lib.db->video(orphan) && lib.importer->undoAvailable() && lib.files().isEmpty());
         QCOMPARE(lib.asideFiles(), 4);
         QVERIFY(QDir().rmdir(thumb));
+        // (Nor over a file that has come to its place.)
+        inTheWay.setFileName(thumb);
+        QVERIFY(QDir().mkpath(folder) && inTheWay.open(QIODevice::WriteOnly));
+        inTheWay.close();
+        QVERIFY(lib.undo());
+        QVERIFY(!lib.db->video(orphan) && lib.importer->undoAvailable() && QFile::exists(thumb));
+        QCOMPARE(lib.files().size(), 1);
+        QVERIFY(inTheWay.remove());
         QVERIFY(lib.undo());
         QCOMPARE(lib.rows(QStringLiteral("videos")), videos);
         QCOMPARE(lib.rows(QStringLiteral("tracks")), tracks);

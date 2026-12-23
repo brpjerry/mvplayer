@@ -795,6 +795,14 @@ std::optional<Database::ForgottenTracks> Database::takeAbsentTracksOf(qint64 vid
         const qint64 recording = r.value(QStringLiteral("recording")).toLongLong();
         if (recording > 0 && hasRecording(recording))
             out.shared.insert(recording);
+        else if (const QString key = rejectionKey(recording, r.value(QStringLiteral("id")).toLongLong()); !out.rejected.value(key).isEmpty()) {
+            // Nobody's by now: the song that is given the number next has
+            // had nothing turned down.
+            QSqlQuery rejected(conn());
+            rejected.prepare(QStringLiteral("DELETE FROM rejected_videos WHERE key = ?"));
+            rejected.addBindValue(key);
+            run(rejected);
+        }
     }
     return out;
 }
@@ -858,8 +866,6 @@ void Database::restoreForgottenTracks(const ForgottenTracks &tracks, qint64 vide
         // it has now.
         const QString key = rejectionKey(was.value(QStringLiteral("recording")).toLongLong(), was.value(QStringLiteral("id")).toLongLong());
         const QString now = rejectionKey(r.value(QStringLiteral("recording")).toLongLong(), q.lastInsertId().toLongLong());
-        if (now == key)
-            continue;
         for (const QString &ytId : tracks.rejected.value(key)) {
             QSqlQuery rejected(conn());
             rejected.prepare(QStringLiteral("INSERT OR IGNORE INTO rejected_videos (key, yt_id) VALUES (?, ?)"));

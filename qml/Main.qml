@@ -1035,6 +1035,10 @@ ApplicationWindow {
             return "ok"
         }
         case "section": showSection(arg); return "ok" // library | review | orphans
+        case "section-button": { // section-button review|orphans: where that button is in the window, for click
+            const p = topBar.sectionCenter(arg)
+            return p ? Math.round(p.x) + " " + Math.round(p.y) : "not on show"
+        }
         case "sort": App.videos.sortMode = arg; return "ok"
         case "sort-direction": App.videos.sortDescending = arg === "desc"; return "ok" // sort-direction asc|desc
         case "order": return JSON.stringify(App.videos.snapshot().slice(0, parseInt(arg) || 20).map(v => v.title)) // order [n]: the grid's first titles

@@ -141,6 +141,7 @@ public:
     void setKeepsUndo(bool on) { m_keepsUndo = on; }
     bool undoAvailable() const;
     QString undoLabel() const;
+    bool undoIsOrphan() const; // an orphan deleted, not a verdict
     void undoVerdict();
     // A channel the user allows is an artist's channel for every track from
     // then on, and never ignored as a small one. Every video under review

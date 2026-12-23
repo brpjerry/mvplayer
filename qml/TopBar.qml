@@ -14,6 +14,11 @@ Item {
     function focusSearch() {
         searchField.focusInput()
     }
+    // Where the button of a section (review | orphans) is in the window, for a click on it (tests).
+    function sectionCenter(section) {
+        const b = sections.itemAt(section === "review" ? 0 : 1)
+        return b.visible ? b.mapToItem(null, b.width / 2, b.height / 2) : null
+    }
     signal backRequested()
     signal sectionRequested(string section) // library | review | orphans
     signal acceptJudgedRequested() // "Accept all" confirmed (import-rules-judge X4)
@@ -265,8 +270,10 @@ Item {
         // Sections of the grid that wait for a verdict, each with its count:
         // videos that are the song but could not be confirmed as the track's
         // recording, and videos whose tracks were deleted from the music
-        // folders (or whose folder was removed).
+        // folders (or whose folder was removed). The way to those stays while
+        // the last one deleted can be taken back there.
         Repeater {
+            id: sections
             model: [
                 { section: "review", icon: Icons.review, count: App.reviewCount, what: " to review" },
                 { section: "orphans", icon: Icons.musicOff, count: App.orphanCount, what: " whose tracks are gone" }
@@ -275,11 +282,13 @@ Item {
                 id: sectionButton
                 required property var modelData
                 readonly property bool open: App.videos.section === modelData.section
+                readonly property bool undoable: modelData.section === "orphans" && App.undoOrphan
                 anchors.verticalCenter: parent.verticalCenter
-                visible: (modelData.count > 0 || open) && !root.music
+                visible: (modelData.count > 0 || open || undoable) && !root.music
                 icon: modelData.icon
                 checked: open
-                tooltip: open ? "Back to the library" : modelData.count + (modelData.count === 1 ? " video" : " videos") + modelData.what
+                tooltip: open ? "Back to the library" : undoable && modelData.count === 0 ? "The orphaned video you deleted last can be taken back"
+                       : modelData.count + (modelData.count === 1 ? " video" : " videos") + modelData.what
                 tooltipBelow: true
                 onClicked: root.sectionRequested(open ? "library" : modelData.section)
 
