@@ -2578,12 +2578,16 @@ void ImportManager::replaceSearchJob(const VideoInfo &video, const TrackInfo &tr
     Matcher::rank(track, candidates, [&](const YtCandidate &c) {
         return ArtistChannels::isArtistChannel(*m_db, Matcher::artistNames(track), c.channelId, c.channel);
     });
+    // Those that name the song before all others (J1): by score alone every
+    // other song on the artist's own channel comes before a re-upload of
+    // this one, and only the first few are listened to.
+    std::stable_partition(candidates.begin(), candidates.end(), [&](const YtCandidate &c) { return Matcher::hasTitle(track, c.title); });
 
     std::vector<int16_t> trackPcm;
     if (!AudioAlign::decodeMono(track.path, &trackPcm, &m_cancel, &error))
         return fail(QStringLiteral("cannot decode the track: %1").arg(error));
 
-    // Uploads that could be the track's, best first: every channel, not
+    // Uploads that could be the track's, in that order: every channel, not
     // only the artist's own. What the titles rule out stays out (covers,
     // other songs), as does what the user turned down for the track.
     QVariantList options;

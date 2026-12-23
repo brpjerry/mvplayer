@@ -128,20 +128,32 @@ public:
     }
     bool hold(const QString &what) const { return touch(file(QStringLiteral("hold-") + what)); }
     bool refuse(const QString &what) const { return touch(file(QStringLiteral("refuse-") + what)); }
-    // What a search finds: these uploads, each with this song and a picture.
-    bool offer(const QStringList &videos, int pitch) const
+    struct Upload {
+        QString id, title, channel;
+        bool verified = false;
+    };
+    // What a search finds: these uploads, in this order.
+    bool list(const QVector<Upload> &uploads) const
     {
         QJsonArray entries;
+        for (const Upload &u : uploads)
+            entries << QJsonObject{{"id", u.id}, {"ie_key", "Youtube"}, {"title", u.title}, {"channel", u.channel}, {"duration", 40},
+                                   {"view_count", 1000}, {"channel_is_verified", u.verified}};
+        QFile found(file(QStringLiteral("search.json")));
+        return found.open(QIODevice::WriteOnly) && found.write(QJsonDocument(QJsonObject{{"entries", entries}}).toJson()) > 0;
+    }
+    // The same of one song by one artist: each has this song and a picture.
+    bool offer(const QStringList &videos, int pitch) const
+    {
+        QVector<Upload> uploads;
         for (const QString &video : videos) {
-            entries << QJsonObject{{"id", video}, {"ie_key", "Youtube"}, {"title", "Dee - Five"}, {"channel", "Dee"}, {"duration", 40},
-                                   {"view_count", 1000}, {"channel_is_verified", true}};
+            uploads << Upload{video, QStringLiteral("Dee - Five"), QStringLiteral("Dee"), true};
             if (!ffmpeg({QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), song(pitch), QStringLiteral("-c:a"), QStringLiteral("libopus"), file(video + QStringLiteral(".opus"))})
                 || !ffmpeg({QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), QStringLiteral("testsrc2=s=160x90:r=10:d=40"),
                             QStringLiteral("-c:v"), QStringLiteral("libx264"), file(video + QStringLiteral(".mkv"))}))
                 return false;
         }
-        QFile found(file(QStringLiteral("search.json")));
-        return found.open(QIODevice::WriteOnly) && found.write(QJsonDocument(QJsonObject{{"entries", entries}}).toJson()) > 0;
+        return list(uploads);
     }
     bool release(const QString &what) const { return QFile::remove(file(QStringLiteral("hold-") + what)); }
     bool asked(const QString &what) const { return QFile::exists(file(what)); }
@@ -815,6 +827,71 @@ private slots:
         QCOMPARE(probed(v->path, QStringLiteral("format_tags=title,album")), QStringLiteral("Alpha")); // (it has no album)
         QCOMPARE(probed(v->path, QStringLiteral("stream=codec_name"), QStringLiteral("a")), QStringLiteral("opus"));
         QVERIFY(!site.asked(QStringLiteral("shared.video"))); // it was there
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // The dialog's search (J1) listens to eight uploads: those that name the
+    // song before the artist's other songs, which all score higher for being
+    // on the artist's own channel; and by score where none names it.
+    void replaceSearchListensToTheSongFirst_data()
+    {
+        QTest::addColumn<QString>("reuploads"); // the title both re-uploads have
+        QTest::addColumn<QStringList>("heard");
+        QTest::addColumn<QStringList>("offered");
+        QTest::newRow("re-uploads name the song") << QStringLiteral("Ann - Beta")
+            << QStringList{QStringLiteral("again"), QStringLiteral("lyrics"), QStringLiteral("song9"), QStringLiteral("song1"),
+                           QStringLiteral("song2"), QStringLiteral("song3"), QStringLiteral("song4"), QStringLiteral("song5")}
+            << QStringList{QStringLiteral("again"), QStringLiteral("lyrics")};
+        QTest::newRow("no upload names it") << QStringLiteral("Ann - B side")
+            << QStringList{QStringLiteral("song9"), QStringLiteral("song1"), QStringLiteral("song2"), QStringLiteral("song3"),
+                           QStringLiteral("song4"), QStringLiteral("song5"), QStringLiteral("song6"), QStringLiteral("song7")}
+            << QStringList{};
+    }
+    void replaceSearchListensToTheSongFirst()
+    {
+        QFETCH(QString, reuploads);
+        qputenv("MVPLAYER_NO_MUSICBRAINZ", "1");
+        const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_NO_MUSICBRAINZ"); });
+        Library lib;
+        const FakeSite site(lib.tmp.filePath(QStringLiteral("site")));
+        const QString beta = lib.music + QStringLiteral("/beta.flac");
+        QVERIFY(writeFlac(beta, 392, QStringLiteral("Beta"), QStringLiteral("Ann"), QStringLiteral("Two")));
+        ImportSettings settings = lib.settings();
+        settings.skipStillImages = false;
+        lib.importer->setSettings(settings);
+        QVERIFY(lib.settle());
+        const qint64 old = lib.giveMusicVideo(beta, QStringLiteral("old"), 523, false);
+        QVERIFY(old > 0);
+
+        // In YouTube's order: a re-upload with the lyrics, nine other songs
+        // on the artist's channel, the last a music video, and a re-upload
+        // without a word against it.
+        QVector<FakeSite::Upload> uploads{{QStringLiteral("lyrics"), reuploads + QStringLiteral(" (lyrics)"), QStringLiteral("Somebody"), false}};
+        for (int i = 1; i <= 9; ++i)
+            uploads << FakeSite::Upload{QStringLiteral("song%1").arg(i), QStringLiteral("Ann - Other %1").arg(i) + (i == 9 ? QStringLiteral(" MV") : QString()), QStringLiteral("Ann"), true};
+        uploads << FakeSite::Upload{QStringLiteral("again"), reuploads, QStringLiteral("Somebody else"), false};
+        QVERIFY(site.ready() && site.list(uploads));
+        for (const QString &video : {QStringLiteral("lyrics"), QStringLiteral("again")})
+            QVERIFY(ffmpeg({QStringLiteral("-f"), QStringLiteral("lavfi"), QStringLiteral("-i"), song(392), QStringLiteral("-c:a"), QStringLiteral("libopus"), site.file(video + QStringLiteral(".opus"))}));
+
+        QStringList heard, offered;
+        bool answered = false;
+        const QObject here; // (told in this thread)
+        connect(lib.importer.get(), &ImportManager::replaceStageChanged, &here, [&](qint64, const QString &stage) {
+            for (const FakeSite::Upload &u : std::as_const(uploads)) {
+                if (stage == QStringLiteral("Checking audio: ") + u.title)
+                    heard << u.id;
+            }
+        });
+        connect(lib.importer.get(), &ImportManager::replaceOptions, &here, [&](qint64, const QVariantList &options, const QString &) {
+            for (const QVariant &o : options)
+                offered << o.toMap().value(QStringLiteral("id")).toString();
+            answered = true;
+        });
+        QVERIFY(lib.importer->replaceSearch(old));
+        QTRY_VERIFY_WITH_TIMEOUT(answered, 60000);
+        QTEST(heard, "heard");
+        QTEST(offered, "offered");
     }
 
     // Bugs caught: 0, False positives: 0
