@@ -434,27 +434,28 @@ Item {
     }
 
     // Why the grid is empty. In the library section, only "notFound" says
-    // that no video could be found: tracks were looked up, and none is left
-    // to be.
+    // that no video could be found: every track was looked up.
+    readonly property bool lookupChosen: App.musicDirs.length > 0 || App.lookupAlbums.length > 0
     readonly property string emptyKind: {
-        if (searchText.trim().length > 0 || App.videos.facetType !== "all")
+        if (searchText.trim().length > 0 || (App.videos.facetType !== "all" && App.videos.facetType !== "recent"))
             return "filter"
         if (App.videos.section !== "library") // empty, these are not a failed search
             return App.videos.section
         const c = App.trackCounts
         const waiting = c.pending > 0 // (one that is being looked up is among them)
-        const chosen = App.musicDirs.length > 0 || App.lookupAlbums.length > 0
+        if (c.total === undefined) // (no library is open)
+            return "unavailable"
         if (waiting && App.importPaused)
             return "paused"
-        if (App.remaining > 0 || (App.scanning && (waiting || chosen)))
+        if (App.remaining > 0 || ((App.scanning || App.scanDue) && (waiting || lookupChosen)))
             return "looking"
         if (App.reviewCount > 0)
             return "toReview"
         if (waiting || c.failed > 0) // (one that failed is tried again)
             return "later"
         if (!(c.total > 0)) // (a re-import looks up tracks outside them too)
-            return chosen ? "noTracks" : "unticked"
-        return c.not_found > 0 && !(c.done > 0) ? "notFound" : "other"
+            return lookupChosen ? "noTracks" : "unticked"
+        return c.not_found === c.total ? "notFound" : "other"
     }
     readonly property string emptyTitle: {
         switch (emptyKind) {
@@ -464,6 +465,7 @@ Item {
         case "looking": return "Looking for music videos…"
         case "paused": return App.statusText
         case "unticked": return "No folder is ticked"
+        case "unavailable": return "The video library cannot be opened"
         }
         return "No music videos yet"
     }
@@ -477,7 +479,8 @@ Item {
         case "unticked": return "Music videos are looked up for the tracks in the folders you tick. Your music plays without that: switch to Music at the top."
         case "toReview": return (App.reviewCount === 1 ? "A video waits" : App.reviewCount + " videos wait") + " for your verdict: the review button at the top shows " + (App.reviewCount === 1 ? "it." : "them.")
         case "later": return "Some tracks are still to be looked up. A lookup that failed is tried again later."
-        case "noTracks": return "No music files were found in the folders you ticked."
+        case "noTracks": return "No music files were found for the folders and albums you chose."
+        case "unavailable": return "Its folder is " + App.displayPath(App.mvDir) + ". Check that it can be written to, or choose another one in Settings → Library."
         case "notFound": return "None of the tracks that were looked up has a music video that could be found."
         }
         return "There is no video to show. The import button at the top says how each of your tracks stands."

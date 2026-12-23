@@ -67,15 +67,16 @@ Item {
             id: words
             width: parent.width
             horizontalAlignment: Text.AlignHCenter
-            wrapMode: Text.Wrap // (a long path breaks anywhere)
+            wrapMode: Text.Wrap // (a path breaks anywhere)
             lineHeight: 1.35
             text: root.step === "base"
                     ? "MV Player plays your music and finds the music video for each track, downloads it at the best quality available and pairs it with your own audio. Your music files are changed only when you edit their tags. Which folders videos are found for is chosen next."
                 : root.step === "missing"
-                    ? "The folder " + App.displayPath(App.baseDir) + " is not there. If it is on a drive that is not connected, connect it and look again, or select another folder."
+                    ? "The folder " + metrics.elidedText(App.displayPath(App.baseDir), Text.ElideMiddle, 1.5 * width) + " is not there. If it is on a drive that is not connected, connect it and look again, or select another folder."
                     : "Every music file under the base directory is read for the player. Videos are looked up only for the tracks in the folders you tick, everything under each included. Tick none to just play your music; Settings → Library changes this later."
             color: Theme.textDim
             font.pixelSize: 14
+            FontMetrics { id: metrics; font: words.font }
         }
         Item { id: gap; width: 1; height: root.step === "folders" ? 0 : 6 }
         Rectangle {

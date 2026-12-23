@@ -12,6 +12,7 @@
 # Usage: first-run-check.py <folder> <player command...>
 import json
 import os
+import shutil
 import socket
 import subprocess
 import sys
@@ -30,6 +31,8 @@ class Player:
                 break
             except OSError:
                 if time.time() > deadline or self.process.poll() is not None:
+                    self.process.kill()
+                    self.process.wait()
                     raise
                 time.sleep(0.1)
         self.lines = self.sock.makefile("rb")
@@ -88,6 +91,10 @@ def main():
     def grid(kind):
         return lambda s: s["welcome"] == "" and s["emptyGrid"] == kind and (NOT_FOUND in s["emptyText"]) == (kind == "notFound")
 
+    # A lookup is under way, and not just a scan that may lead to one.
+    def looking(s):
+        return grid("looking")(s) and not s["scanning"] and s["counts"].get("pending", 0) > 0
+
     try:
         # Bugs caught: 0, False positives: 0
         # Base directory, then the folders, which stay until Continue: when
@@ -111,13 +118,17 @@ def main():
         # Bugs caught: 0, False positives: 0
         # Only a library whose every track was looked up is told that no
         # video could be found.
-        check("the grid, while its track is looked up", grid("looking"), 30)
+        check("the grid, while its track is looked up", looking, 30)
         os.remove(hold)
         check("looked up, and nothing found", grid("notFound"), 30)
         start("videos")
         check("the next start: the grid, no step", grid("notFound"), 30)
         player("uncheck-folder " + ada)
         check("nothing ticked", grid("unticked"), 30)
+        player("facet recent")
+        check("the same in Recently Added", grid("unticked"))
+        player("facet all")
+        player("settings-tab playback")
         player("empty-folders")
         s = player.wait(lambda s: s["settingsOpen"])
         if not (s["settingsOpen"] and s["settingsTab"] == "library"):
@@ -125,7 +136,7 @@ def main():
         player("settings off")
         open(hold, "w").close()
         player("lookup-album 0")
-        check("nothing ticked, an album asked for", grid("looking"), 30)
+        check("nothing ticked, an album asked for", looking, 30)
         player("unlookup-album 0")
         os.remove(hold)
         check("and no more", grid("unticked"), 30)
@@ -133,7 +144,30 @@ def main():
         check("nothing ticked, a track re-imported by hand", grid("notFound"), 30)
         open(fail, "w").close()
         player("check-folder " + os.path.join(music, "Cal"))
-        check("a lookup that failed is still to come", grid("later"), 30)
+        check("a lookup that failed is still to come", lambda s: grid("later")(s) and s["counts"].get("failed", 0) > 0, 30)
+
+        # Bugs caught: 0, False positives: 0
+        # Ticked while the music is still being read for the first time (sent
+        # in one go, so that no scan can end in between): at no moment is the
+        # folder said to have no music.
+        os.remove(fail)
+        open(hold, "w").close()
+        start("hasty")
+        player.sock.sendall(("base-dir %s\ncheck-folder %s\nwelcome-continue\n" % (music, ada)).encode())
+        said = [player.lines.readline() for _ in range(3)]
+        kinds = set()
+        check("ticked during the first scan", lambda s: kinds.add(s["emptyGrid"]) or looking(s), 30)
+        if said[-1] != b"ok\n" or kinds != {"looking"}:
+            failed.append("ticked during the first scan, the grid said: %s" % sorted(kinds))
+
+        # Bugs caught: 0, False positives: 0
+        # A video folder that cannot be made: not the music's fault.
+        open(os.path.join(work, "broken"), "w").close()
+        start("broken")
+        player("base-dir " + music)
+        player("check-folder " + ada)
+        player("welcome-continue")
+        check("no video library", grid("unavailable"))
 
         # Bugs caught: 0, False positives: 0
         # A base directory with no music, and one that is missing at the next
@@ -165,15 +199,15 @@ def main():
         player.end()
         player = None
         os.rmdir(spare)
-        start("empty")
-        os.mkdir(spare)
+        start("drive")
+        player("base-dir " + spare)
+        check("selected, and gone", lambda s: s["welcome"] == "missing" and not s["scanning"])
+        shutil.copytree(ada, spare)
         player("settings")
         player.wait(lambda s: s["settingsOpen"])
         player("settings off")
-        check("back, and found by Settings: the grid", grid("noTracks"))
-        player.end()
-        player = None
-        os.rmdir(spare)
+        check("back, and found by Settings: its music is read", lambda s: s["welcome"] == "folders" and s["libraryTracks"] == 1, 30)
+        shutil.rmtree(spare)
         start("empty")
         player("base-dir " + music)
         check("another one selected: its folders", lambda s: s["welcome"] == "folders" and s["musicDirs"] == [] and s["libraryTracks"] == 3, 30)

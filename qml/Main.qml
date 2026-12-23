@@ -665,6 +665,7 @@ ApplicationWindow {
     // Settings, at the folders that are looked up for videos.
     function openFolders() {
         settings.showTab("library")
+        settings.scrollTo(0)
         settings.open()
     }
     Item {
@@ -1335,7 +1336,8 @@ ApplicationWindow {
                 systemDark: App.systemDark, bg: "" + Theme.bg, baseDir: App.baseDir, musicDirs: App.musicDirs, frameColor: "" + mpv.frameColor,
                 frameColorValid: mpv.frameColorValid, sidebar: App.sidebarFacet,
                 welcome: window.welcoming ? welcome.step : "", // the welcome page: its step (base | folders | missing), or "" where the grids are on show
-                emptyGrid: !window.welcoming && App.videos.count === 0 ? grid.emptyKind : "", emptyText: grid.emptyText, // why the video grid is empty (VideoGrid)
+                emptyGrid: !window.welcoming && App.videos.count === 0 ? grid.emptyKind : "", // why the video grid is empty (VideoGrid)
+                emptyText: !window.welcoming && App.videos.count === 0 ? grid.emptyText : "",
                 anchor: playerView.anchorAvailable ? [Math.round(playerView.anchorRect.x), Math.round(playerView.anchorRect.y), Math.round(playerView.anchorRect.width)] : null,
                 contentY: grid.view.contentY, flicking: grid.view.flicking, cellHeight: grid.view.cellHeight,
                 albumContentY: albumGrid.view.contentY, albumCellHeight: albumGrid.view.cellHeight,

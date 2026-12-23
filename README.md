@@ -132,8 +132,8 @@ music and looks for no videos. A start that finds the base directory missing,
 with nothing known of its music yet, says so and offers to look again or to
 select another. An empty video grid says why it is empty: no folder is
 ticked and no album asked for (with a button to the folders in Settings),
-lookups are under way, paused or still to come, or every track was looked up
-and no video could be found.
+lookups are under way, paused or still to come, the video library cannot be
+opened, or every track was looked up and no video could be found.
 
 A track whose file is in the music library no more — the base directory
 was moved away from it, or the file deleted — is not forgotten: it is kept

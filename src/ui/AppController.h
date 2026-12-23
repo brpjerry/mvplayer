@@ -173,6 +173,7 @@ class AppController : public QObject
     Q_PROPERTY(qint64 replaceVideoId READ replaceVideoId NOTIFY replaceChanged)
     Q_PROPERTY(bool busy READ busy NOTIFY activityChanged)
     Q_PROPERTY(bool scanning READ scanning NOTIFY activityChanged)
+    Q_PROPERTY(bool scanDue READ scanDue NOTIFY activityChanged)
     Q_PROPERTY(int remaining READ remaining NOTIFY activityChanged)
     Q_PROPERTY(int sessionDone READ sessionDone NOTIFY activityChanged)
     Q_PROPERTY(QVariantMap trackCounts READ trackCounts NOTIFY activityChanged)
@@ -423,6 +424,7 @@ public:
 
     bool busy() const;
     bool scanning() const;
+    bool scanDue() const { return m_manager && m_manager->scanDue(); }
     int remaining() const;
     int sessionDone() const { return m_sessionDone; }
     QVariantMap trackCounts() const { return m_trackCounts; }

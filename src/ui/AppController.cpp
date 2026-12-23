@@ -373,6 +373,7 @@ void AppController::openLibrary()
     if (!QDir().mkpath(dataDir)) {
         qWarning().noquote() << "cannot create" << dataDir;
         m_model->reset({});
+        refreshCounts();
         return;
     }
     m_db = std::make_unique<Database>(QDir(dataDir).filePath(QStringLiteral("library.db")), m_cfg.mvDir);
@@ -381,6 +382,7 @@ void AppController::openLibrary()
         qWarning().noquote() << "cannot open library database:" << error;
         m_db.reset();
         m_model->reset({});
+        refreshCounts();
         return;
     }
 
