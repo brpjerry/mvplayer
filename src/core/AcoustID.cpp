@@ -1,10 +1,10 @@
 #include "core/AcoustID.h"
 
 #include "core/MusicBrainz.h"
+#include "core/Util.h"
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
-#include <QEventLoop>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -12,8 +12,6 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QThread>
-#include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
 
@@ -34,13 +32,19 @@ QElapsedTimer g_last;
 namespace AcoustID {
 
 // One lookup: the form posted, the answer as JSON.
-QJsonObject get(const QUrlQuery &form, QString *error)
+QJsonObject get(const QUrlQuery &form, QString *error, const std::atomic<bool> *cancel)
 {
+    const auto stopped = [cancel] { return cancel && *cancel; };
     {
         QMutexLocker lock(&g_pace);
-        if (g_last.isValid() && g_last.elapsed() < 340)
-            QThread::msleep(340 - g_last.elapsed());
+        const qint64 since = g_last.isValid() ? g_last.elapsed() : 340;
+        if (since < 340)
+            waitFor(340 - since, cancel);
         g_last.restart();
+    }
+    if (stopped()) {
+        *error = QStringLiteral("canceled");
+        return {};
     }
     // (Tests stand a server of their own in for it.)
     QNetworkRequest req(QUrl(qEnvironmentVariable("MVPLAYER_ACOUSTID_URL", QStringLiteral("https://api.acoustid.org/v2/lookup"))));
@@ -49,13 +53,10 @@ QJsonObject get(const QUrlQuery &form, QString *error)
                   QStringLiteral("mvplayer/%1 (https://github.com/brpjerry/mvplayer)").arg(QCoreApplication::applicationVersion()));
     QNetworkAccessManager net;
     QNetworkReply *reply = net.post(req, form.toString(QUrl::FullyEncoded).toUtf8());
-    QEventLoop loop;
-    QTimer::singleShot(20000, &loop, &QEventLoop::quit);
-    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-    loop.exec();
+    waitFor(20000, cancel, reply);
     QJsonObject out;
     if (!reply->isFinished()) {
-        *error = QStringLiteral("timed out");
+        *error = stopped() ? QStringLiteral("canceled") : QStringLiteral("timed out");
     } else {
         // A refusal (a bad key, a malformed fingerprint) comes as JSON too.
         out = QJsonDocument::fromJson(reply->readAll()).object();
@@ -75,7 +76,7 @@ bool enabled()
     return !qEnvironmentVariableIsSet("MVPLAYER_NO_ACOUSTID");
 }
 
-QStringList recordingsOf(const QByteArray &packedPrint, double seconds, QString *error)
+QStringList recordingsOf(const QByteArray &packedPrint, double seconds, QString *error, const std::atomic<bool> *cancel)
 {
     if (packedPrint.isEmpty() || seconds <= 0)
         return {};
@@ -87,7 +88,7 @@ QStringList recordingsOf(const QByteArray &packedPrint, double seconds, QString 
                       QString::fromLatin1(packedPrint.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)));
     form.addQueryItem(QStringLiteral("meta"), QStringLiteral("recordings"));
     form.addQueryItem(QStringLiteral("format"), QStringLiteral("json"));
-    const QJsonObject answer = get(form, error);
+    const QJsonObject answer = get(form, error, cancel);
     QStringList out;
     for (const QJsonValue &v : answer.value(QLatin1String("results")).toArray()) {
         const QJsonObject result = v.toObject();

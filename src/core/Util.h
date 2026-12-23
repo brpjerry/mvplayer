@@ -9,6 +9,8 @@
 #include <atomic>
 #include <functional>
 
+class QNetworkReply;
+
 struct ProcResult {
     bool started = false;
     bool cancelled = false;
@@ -50,6 +52,10 @@ QString toolPath(const QString &name);
 
 // Runs a child process to completion on the calling thread (no event loop needed).
 ProcResult runProcess(const QString &program, const QStringList &args, const ProcOptions &opts = {});
+
+// Returns once `ms` have passed, `reply` is finished or `cancel` is set. It
+// runs an event loop, so not on the thread of the app's window.
+void waitFor(int ms, const std::atomic<bool> *cancel, QNetworkReply *reply = nullptr);
 
 // Puts `from` in the place of `to` (which may exist) once `from`'s data is on
 // disk, so a crash leaves the old file or the new one, never an empty one.
