@@ -203,7 +203,7 @@ def check_all(player_exe, work):
         check("the welcome page: the folder chosen, and its folders to tick",
               wait(lambda: base_dir() == str(first)) and json.loads(ipc("state"))["welcome"] == "folders", base_dir())
         ipc("quit")
-        player.wait(15)
+        check("it quits without an error", player.wait(15) == 0, player.returncode)
         del name
     finally:
         if player.poll() is None:

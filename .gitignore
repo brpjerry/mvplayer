@@ -25,3 +25,6 @@ cookies.txt
 
 # local experiments
 experiments/
+
+# Python's compiled files
+__pycache__/
