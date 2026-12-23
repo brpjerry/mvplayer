@@ -1101,13 +1101,19 @@ ApplicationWindow {
         }
         case "reimport-path": return "" + App.reimportPath(arg)
         case "replace-dialog": replaceDialog.openFor(parseInt(arg)); return "ok" // replace-dialog <video id>
-        // The tag editor. select-album <row> / select-video <row> / select-queue <index>: Ctrl+click on a card or row;
+        // The tag editor. select-album <row> / select-video <row> / select-queue <index> [ctrl|shift|ctrl+shift|plain]: a click on a card
+        // or row with those keys held (Ctrl unless it says; plain: none, so it plays), answers how many are picked;
         // video-menu <row> / queue-menu <index>: the right-click menu; tag-editor albums <row,row…> | videos <id,id…> | tracks <id,id…>
         // opens it as the menu would; tag-set <KEY> <value> types into a field (no value: empties it), tag-revert <KEY>,
         // tag-save, tag-cancel, tag-state (as it stands), selection (what is picked).
-        case "select-album": albumGrid.toggleSelected(parseInt(arg)); return "" + albumGrid.selected.length
-        case "select-video": grid.toggleSelected(parseInt(arg)); return "" + grid.selected.length
-        case "select-queue": nowPlaying.toggleSelected(parseInt(arg)); return "" + nowPlaying.selected.length
+        case "select-album":
+        case "select-video":
+        case "select-queue": {
+            const list = cmd === "select-album" ? albumGrid : cmd === "select-video" ? grid : nowPlaying
+            const keys = arg.split(" ")[1] || "ctrl"
+            list.click(parseInt(arg), (keys.includes("ctrl") ? Qt.ControlModifier : 0) | (keys.includes("shift") ? Qt.ShiftModifier : 0))
+            return "" + list.selected.length
+        }
         case "clear-selection": window.clearSelections(); return "ok"
         case "selection": return JSON.stringify({ albums: albumGrid.selected.map(a => a.key), videos: grid.selected, queue: nowPlaying.selected })
         case "video-menu": grid.openMenu(parseInt(arg), null); return "ok"

@@ -1,0 +1,231 @@
+#!/usr/bin/env python3
+# Picking albums, videos and queue tracks with Ctrl and Shift held, checked
+# on the player itself over its --ipc socket (ci/smoke.sh makes the library,
+# starts the player on it, offscreen and muted, and runs this). The library:
+# albums "Album A" to "Album E", whose artists sort C A E B D, the first
+# with four tracks; videos "Song 1" to "Song 5", where 2 is an orphan and 4
+# waits for review.
+# Usage: select-check.py <socket>
+import json
+import socket
+import sys
+import time
+
+
+class Player:
+    def __init__(self, path, timeout=60):
+        deadline = time.time() + timeout
+        while True:
+            try:
+                self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                self.sock.settimeout(5)  # a reply that never comes fails the check rather than hang it
+                self.sock.connect(path)
+                break
+            except OSError:
+                if time.time() > deadline:
+                    raise
+                time.sleep(0.5)
+        self.lines = self.sock.makefile("rb")
+
+    def __call__(self, line):
+        self.sock.sendall((line + "\n").encode())
+        return self.lines.readline().decode().rstrip("\n")
+
+    def state(self):
+        return json.loads(self("state"))
+
+    # The state once `pred` holds, or as it stands when `timeout` is up.
+    def wait(self, pred, timeout=5):
+        deadline = time.time() + timeout
+        while True:
+            s = self.state()
+            if pred(s) or time.time() > deadline:
+                return s
+            time.sleep(0.05)
+
+
+player = None
+failed = []
+
+
+def check(name, got, wanted):
+    ok = got == wanted
+    print(("ok    " if ok else "FAIL  ") + name, got if ok else "%s, not %s" % (got, wanted))
+    if not ok:
+        failed.append(name)
+
+
+# The letters of the albums picked, in the order they were picked.
+def albums():
+    return "".join(key[-1] for key in json.loads(player("selection"))["albums"])
+
+
+# A click on a row of the albums on show, by the album's letter.
+def album(letter, keys):
+    rows = [title[-1] for title in json.loads(player("albums"))]
+    player("select-album %d %s" % (rows.index(letter), keys))
+    return albums()
+
+
+# Bugs caught: 0, False positives: 0
+def check_albums():
+    check("albums: Shift+click with nothing picked picks the one", album("C", "shift"), "C")
+    check("albums: the next Shift+click picks from there", album("E", "shift"), "CDE")
+    check("albums: another one replaces that range, backwards too", album("A", "shift"), "ABC")
+    check("albums: nothing plays", player.state()["playing"], None)
+
+    player("clear-selection")
+    album("A", "ctrl")
+    check("albums: Ctrl+click picks one by one", album("D", "ctrl"), "AD")
+    check("albums: Ctrl+Shift+click adds the range", album("E", "ctrl+shift"), "ADE")
+    check("albums: Shift+click leaves the range alone, from the last Ctrl+click", album("C", "shift"), "CD")
+
+    player("clear-selection")
+    check("albums: Escape lets the start of the range go too", album("B", "shift"), "B")
+    check("albums: Ctrl+click on the only one picked lets it go", album("B", "ctrl"), "")
+    check("albums: and a range does not start from it", album("D", "shift"), "D")
+
+    # The start of the range is an album, wherever it is by now.
+    player("clear-selection")
+    album("B", "ctrl")
+    player("album-sort artist")
+    check("albums: sorted anew between the clicks, the range is of the order on show", album("E", "shift"), "EB")
+    player("album-sort title")
+    player("search Eli")  # the artist of album D
+    check("albums: with its start filtered away, Shift+click picks the one", album("D", "shift"), "D")
+    player("search")
+    check("albums: which is the start from then on", album("B", "shift"), "BCD")
+
+    # A plain click plays, and lets the picks and the start of the range go.
+    check("albums: a plain click lets them go", album("A", "plain"), "")
+    s = player.wait(lambda s: s["active"] and not s["loading"] and not s["paused"], 30)
+    check("albums: and plays", (s["queueKind"], s["queueLength"]), ("track", 4))
+    player("toggle")  # so that the queue stays where it is
+    player.wait(lambda s: s["paused"])
+    check("albums: a range does not start from before it", album("C", "shift"), "C")
+    player("clear-selection")
+
+
+# The queue's tracks picked, by their place in album A.
+def queue_picks():
+    ids = json.loads(player("selection"))["queue"]
+    return [track_ids.index(i) + 1 if i in track_ids else "Album B's" for i in ids]
+
+
+track_ids = []
+
+
+# Bugs caught: 0, False positives: 0
+def check_queue():
+    # The ids of the four tracks, in the queue's order.
+    for row in range(4):
+        player("select-queue %d" % row)
+    track_ids[:] = json.loads(player("selection"))["queue"]
+    check("queue: Ctrl+click picks its tracks", len(set(track_ids)), 4)
+    player("clear-selection")
+
+    def click(row, keys):
+        player("select-queue %d %s" % (row - 1, keys))
+        return queue_picks()
+
+    check("queue: Shift+click with nothing picked picks the one", click(3, "shift"), [3])
+    check("queue: the next one picks from there", click(4, "shift"), [3, 4])
+    check("queue: another one replaces that range, backwards too", click(2, "shift"), [2, 3])
+    check("queue: Ctrl+Shift+click adds the range", click(4, "ctrl+shift"), [2, 3, 4])
+    s = player.state()
+    check("queue: the same track is loaded, and paused", (s["index"], s["paused"]), (0, True))
+
+    check("queue: a plain click lets them go", click(3, "plain"), [])
+    s = player.wait(lambda s: s["index"] == 2)
+    check("queue: and plays that track", s["index"], 2)
+
+    # Another album in the queue: the range has no start there.
+    click(3, "ctrl")
+    album("B", "plain")
+    s = player.wait(lambda s: s["queueLength"] == 1)
+    check("queue: another album's", s["queueLength"], 1)
+    player("select-queue 0 shift")
+    check("queue: Shift+click there picks the one", queue_picks(), ["Album B's"])
+    player("clear-selection")
+    player("stop")
+
+
+# The videos picked, by the number in their title.
+def video_picks():
+    return sorted(videos[i] for i in json.loads(player("selection"))["videos"])
+
+
+videos = {}
+
+
+# Bugs caught: 0, False positives: 0
+def check_videos():
+    player("mode video")
+    check("videos: the library, the one under review not in it", json.loads(player("order")), ["Song 1", "Song 2", "Song 3", "Song 5"])
+
+    def click(title, keys):
+        titles = json.loads(player("order"))
+        return player("select-video %d %s" % (titles.index(title), keys))
+
+    for title in ("Song 1", "Song 3", "Song 5"):
+        click(title, "ctrl")
+    videos.update(zip(json.loads(player("selection"))["videos"], (1, 3, 5)))
+    player("clear-selection")
+
+    click("Song 1", "shift")
+    click("Song 5", "shift")
+    check("videos: a range leaves out the orphan and the one under review", video_picks(), [1, 3, 5])
+    click("Song 2", "shift")
+    check("videos: as does a range that ends on the orphan", video_picks(), [1])
+    player("clear-selection")
+    click("Song 2", "shift")
+    check("videos: Shift+click on the orphan alone picks nothing", video_picks(), [])
+    click("Song 5", "shift")
+    click("Song 3", "shift")
+    check("videos: nor does a range start there; backwards", video_picks(), [3, 5])
+
+    # The other way round between the clicks: Song 5 is the first row now.
+    player("clear-selection")
+    click("Song 5", "ctrl")
+    player("sort-direction desc")
+    click("Song 3", "shift")
+    check("videos: sorted anew between the clicks, the range is of the order on show", video_picks(), [3, 5])
+    player("sort-direction asc")
+
+    player("section review")
+    check("videos: the one that waits for review", json.loads(player("order")), ["Song 4"])
+    click("Song 4", "shift")
+    check("videos: Shift+click there changes nothing", video_picks(), [3, 5])
+    click("Song 4", "ctrl+shift")
+    check("videos: nor does Ctrl+Shift+click", video_picks(), [3, 5])
+    player("section library")
+    check("videos: nothing plays", player.state()["playing"], None)
+
+    # Videos play on in the queue across the mode switch: no tracks to pick.
+    click("Song 1", "plain")
+    check("videos: a plain click lets them go", video_picks(), [])
+    s = player.wait(lambda s: s["playing"] == "Song 1")
+    check("videos: and plays", (s["playing"], s["queueKind"]), ("Song 1", "video"))
+    player("mode music")
+    check("queue: Shift+click on a video picks nothing", player("select-queue 2 shift"), "0")
+    check("queue: and does not play it", player.state()["playing"], "Song 1")
+    player("stop")
+
+
+def main():
+    global player
+    player = Player(sys.argv[1])
+    player("mode music")
+    s = player.wait(lambda s: s["albumsShown"] == 5 and s["libraryTracks"] == 8 and not s["scanning"], 120)
+    check("the library is up", (s["albumsShown"], s["libraryTracks"], s["total"]), (5, 8, 4))
+    if not failed:
+        check_albums()
+        check_queue()
+        check_videos()
+    player("quit")
+    print("select check:", "ok" if not failed else "FAILED " + ", ".join(failed))
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

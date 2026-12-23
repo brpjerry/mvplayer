@@ -17,12 +17,11 @@ Item {
 
     property bool current: false   // a track of this album is loaded in the player
     property bool playing: false   // ...and not paused
-    property bool selected: false  // picked with Ctrl+click, for a batch edit of its tags
+    property bool selected: false  // picked with Ctrl+click or Shift+click, for a batch edit of its tags
     readonly property Item thumbnail: coverItem
 
-    signal activated()
-    signal menuRequested()
-    signal toggleRequested()       // Ctrl+click: into the selection, or out of it
+    signal clicked(int modifiers)  // a left click: it plays, or picks with Ctrl or Shift held
+    signal menuRequested()         // a right click
 
     readonly property bool hovered: mouse.containsMouse
     readonly property string shownTitle: album.length > 0 ? album : "Unknown album"
@@ -248,10 +247,8 @@ Item {
         onClicked: (event) => {
             if (event.button === Qt.RightButton)
                 root.menuRequested()
-            else if (event.modifiers & Qt.ControlModifier)
-                root.toggleRequested()
             else
-                root.activated()
+                root.clicked(event.modifiers)
         }
     }
 }

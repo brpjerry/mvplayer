@@ -183,6 +183,7 @@ set(MV_QML_FILES
     qml/ReplaceDialog.qml
     qml/ChannelDialog.qml
     qml/TagEditor.qml
+    qml/Picks.qml
 )
 foreach(f ${MV_QML_FILES})
     get_filename_component(fname ${f} NAME)

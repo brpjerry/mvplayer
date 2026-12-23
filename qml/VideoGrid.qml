@@ -30,19 +30,26 @@ Item {
     readonly property alias wheel: wheel
     readonly property bool menuOpen: menu.opened
 
-    // Videos picked with Ctrl+click, by id: a right click on one of them
-    // edits the tags of all of their tracks. A plain click, or Escape, lets
-    // them go. Only a library video has a track to edit: one under review
-    // or an orphan is not picked.
-    property var selected: []
-    function isSelected(videoId) { return selected.indexOf(videoId) >= 0 }
-    function toggleSelected(row) {
-        const v = App.videos.get(row)
-        if (!v || v.review || v.orphan)
-            return
-        selected = isSelected(v.videoId) ? selected.filter(id => id !== v.videoId) : selected.concat([v.videoId])
+    // Videos picked with Ctrl+click or Shift+click (Picks), by id: a right
+    // click on one of them edits the tags of all of their tracks. A plain
+    // click, or Escape, lets them go. Only a library video has a track to
+    // edit: one under review or an orphan is not picked.
+    readonly property alias selected: picks.items
+    function isSelected(videoId) { return picks.has(videoId) }
+    function clearSelection() { picks.clear() }
+    // A left click on a card, with the modifiers held.
+    function click(row, modifiers) {
+        if (!picks.click(row, modifiers))
+            activated(row)
     }
-    function clearSelection() { selected = [] }
+    Picks {
+        id: picks
+        pickOf: row => {
+            const v = App.videos.get(row)
+            return !v || v.videoId === undefined || v.review || v.orphan ? null : v.videoId
+        }
+        rowOf: videoId => App.videos.rowOfVideo(videoId)
+    }
 
     // A right click on a card: edit the tags of its track, or of the tracks
     // of every video selected where it is one of them.
@@ -240,9 +247,8 @@ Item {
             judgeOn: App.judgeMode !== "off"
             canDelete: !App.scanning && App.deletionBlocked.length === 0
             selected: root.isSelected(videoId)
-            onActivated: { root.clearSelection(); root.activated(index) }
+            onClicked: (modifiers) => root.click(index, modifiers)
             onMenuRequested: root.openMenu(index, card)
-            onToggleRequested: root.toggleSelected(index)
             verdictsEnabled: !root.verdictCooldown
             onApproved: { root.verdictGiven(); root.approved(videoId) }
             onRejected: { root.verdictGiven(); root.rejected(videoId) }
