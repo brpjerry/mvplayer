@@ -596,8 +596,9 @@ int main(int argc, char **argv)
     }
     if (reimportBefore.isValid()) {
         const int n = mgr.reimport(db.trackIdsImportedBefore(reimportBefore.toSecsSinceEpoch()));
-        out << "re-importing " << n << " tracks last looked up before " << shortDate(reimportBefore.date()) << " "
-            << QLocale().toString(reimportBefore.time(), QLocale::ShortFormat) << Qt::endl;
+        const QDateTime here = reimportBefore.toLocalTime(); // it may have been given in UTC, or with an offset
+        out << "re-importing " << n << " tracks last looked up before " << shortDate(here.date()) << " "
+            << QLocale().toString(here.time(), QLocale::ShortFormat) << Qt::endl;
     }
     // A channel by its id, or by its handle where the library has a video
     // of it: a handle alone does not say which channel it is.

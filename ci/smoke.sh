@@ -821,6 +821,14 @@ OUT=$(MVPLAYER_YTDLP="$FAKE" timeout 120 "$BUILD/mvplayer-import" --library-dir 
 echo "$OUT" | grep -E "^re-importing|^done:"
 [[ "$OUT" == *"re-importing 1 tracks"* && "$OUT" == *"tracks: not_found=4"* ]]
 [[ "$(python3 -c "import sqlite3, sys; print(sqlite3.connect(sys.argv[1]).execute(\"SELECT lookup, state FROM tracks WHERE title = 'Indexed three'\").fetchall())" "$WORK/mvlib-ml/.mvplayer/library.db")" == "[(2, 'not_found')]" ]]
+# Bugs caught: 0, False positives: 0
+# The time of --reimport-before may be given in UTC: it is said back in the
+# time zone of this machine, the way its locale writes it.
+if [[ -z "$EXE" ]]; then
+    OUT=$(TZ=EST5 LC_ALL=en_GB.UTF-8 MVPLAYER_YTDLP="$FAKE" timeout 60 "$BUILD/mvplayer-import" --library-dir "$WORK/lib-ml" --music-dir "$WORK/lib-ml/Look" --mv-dir "$WORK/mvlib-ml" --jobs 1 --reimport-before 2020-10-06T00:30:00Z 2>&1)
+    echo "$OUT" | grep "^re-importing"
+    [[ "$OUT" == *"re-importing 0 tracks last looked up before 5 Oct 2020 19:30"* ]]
+fi
 
 echo "== a download that trickles"
 # YouTube sometimes serves a download at a crawl. It is given up after two
