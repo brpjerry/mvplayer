@@ -2576,7 +2576,7 @@ void ImportManager::replaceSearchJob(const VideoInfo &video, const TrackInfo &tr
     if (!searched)
         return fail(QStringLiteral("search failed: %1").arg(error));
     Matcher::rank(track, candidates, [&](const YtCandidate &c) {
-        return ArtistChannels::isArtistChannel(*m_db, Matcher::artistNames(track), c.channelId, c.channel);
+        return ArtistChannels::isArtistChannel(*m_db, Matcher::artistNames(track), c.channelId, c.channel, &m_cancel);
     });
     // Those that name the song before all others (J1): by score alone every
     // other song on the artist's own channel comes before a re-upload of
@@ -2606,7 +2606,7 @@ void ImportManager::replaceSearchJob(const VideoInfo &video, const TrackInfo &tr
             return;
         if (!h.matches)
             continue;
-        const bool artistChannel = c.ownChannel || ArtistChannels::isArtistChannel(*m_db, Matcher::artistNames(track), c.channelId, c.channel);
+        const bool artistChannel = c.ownChannel || ArtistChannels::isArtistChannel(*m_db, Matcher::artistNames(track), c.channelId, c.channel, &m_cancel);
         options << QVariantMap{
             {QStringLiteral("id"), c.id}, {QStringLiteral("title"), c.title}, {QStringLiteral("channel"), c.channel},
             {QStringLiteral("duration"), c.duration}, {QStringLiteral("thumbnail"), h.info.value(QLatin1String("thumbnail")).toString()},
@@ -3476,7 +3476,7 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
     const auto rankAll = [&] {
         Matcher::rank(track, candidates, [&](const YtCandidate &c) {
             return (prior && prior->vouched && c.id == prior->ytId) || linked.contains(c.id)
-                || ArtistChannels::isArtistChannel(*m_db, Matcher::artistNames(track), c.channelId, c.channel);
+                || ArtistChannels::isArtistChannel(*m_db, Matcher::artistNames(track), c.channelId, c.channel, &m_cancel);
         });
         for (YtCandidate &c : candidates) {
             if (judging && c.rejectReason != QLatin1String("from a channel you denied"))
@@ -3710,9 +3710,9 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
             report(QStringLiteral("Asking MusicBrainz"));
             QStringList ways;
             QString mbError, acoustidError;
-            const QStringList recordings = MusicBrainz::recordingsOf(track, print, &ways, &mbError, &acoustidError);
+            const QStringList recordings = MusicBrainz::recordingsOf(track, print, &ways, &mbError, &acoustidError, &m_cancel);
             if (mbError.isEmpty() && !recordings.isEmpty())
-                uploads = MusicBrainz::musicVideosOf(recordings, &mbError);
+                uploads = MusicBrainz::musicVideosOf(recordings, &mbError, &m_cancel);
             if (m_cancel)
                 return cleanup();
             // B13: not a failure of the lookup, which goes on without it.
@@ -3775,6 +3775,8 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
     }
     if (beside)
         rankAll();
+    if (m_cancel)
+        return cleanup();
     QVector<YtCandidate> shortlisted;
     QSet<QString> shortlist;
     QStringList reasons; // why no candidate was taken, for the track's message
@@ -4084,7 +4086,9 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
                 }
                 // (An upload the user accepted counts as on the artist's channel.)
                 const bool artistChannel = c.ownChannel || existing->vouched
-                    || ArtistChannels::isArtistChannel(*m_db, Matcher::artistNames(track), c.channelId, c.channel);
+                    || ArtistChannels::isArtistChannel(*m_db, Matcher::artistNames(track), c.channelId, c.channel, &m_cancel);
+                if (m_cancel)
+                    return cleanup();
                 // D1.13, D1.14: taken outright only as the track's own
                 // recording; the song otherwise waits for a verdict,
                 // whatever audio the track has.
@@ -4143,7 +4147,9 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
                 break;
             }
             // Whose channel: by its name, by MusicBrainz, or by the user's verdicts.
-            const bool knownExisting = ArtistChannels::isArtistChannel(*m_db, Matcher::artistNames(track), c.channelId, c.channel);
+            const bool knownExisting = ArtistChannels::isArtistChannel(*m_db, Matcher::artistNames(track), c.channelId, c.channel, &m_cancel);
+            if (m_cancel)
+                return cleanup();
             const bool vouchedExisting = c.ownChannel || knownExisting;
             // Heard on the upload's own audio, which every file keeps.
             std::vector<int16_t> pcm;
@@ -4400,7 +4406,9 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
         // (D1.13). (The channel by its id as the upload's page has it, where
         // the search results gave none.)
         const bool artistChannel = c.ownChannel
-            || ArtistChannels::isArtistChannel(*m_db, Matcher::artistNames(track), channelId, c.channel);
+            || ArtistChannels::isArtistChannel(*m_db, Matcher::artistNames(track), channelId, c.channel, &m_cancel);
+        if (m_cancel)
+            return cleanup();
         const bool forReview = !judging && !ownRecording(ar, track, c.title, artistChannel);
 
         QString preview; // judge mode: the picture stream, for the frames (L4.1)

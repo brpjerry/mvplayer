@@ -1067,15 +1067,17 @@ echo "== MusicBrainz"
 # failure of the lookup (B13). AcoustID finds the recording by the file's
 # fingerprint where its title does not (B15), sure of it at 0.9 and only of
 # the track's length; not reached, the other ways count, and the answer is
-# kept a day (B16). A server of our own stands in for both.
+# kept a day (B16). An error of MusicBrainz's own, or a connection that
+# breaks off, is asked again, twice at most (B17). A server of our own stands
+# in for both.
 cat > "$WORK/fake-mb.py" <<'PY'
-import http.server, json, sys, urllib.parse
-log, portfile = sys.argv[2], sys.argv[3]
+import http.server, json, os, sys, time, urllib.parse
+log, portfile, errors = sys.argv[2], sys.argv[3], sys.argv[4]
 class Handler(http.server.BaseHTTPRequestHandler):
     # The routes are read afresh for every request: a test may change them.
     def do_GET(self):
         with open(log, "a") as f:
-            f.write(self.path + "\n")
+            f.write("%s at=%.3f\n" % (self.path, time.monotonic()))
         self.answer(urllib.parse.urlsplit(self.path).path)
     def do_POST(self):
         form = urllib.parse.parse_qs(self.rfile.read(int(self.headers["Content-Length"])).decode())
@@ -1083,6 +1085,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
             f.write("POST %s client=%s duration=%s fingerprint=%d\n" % (self.path, form["client"][0], form["duration"][0], len(form["fingerprint"][0])))
         self.answer(self.path)
     def answer(self, path):
+        # The errors due on a path come first, one a request: a status, or
+        # "cut", an answer that breaks off.
+        due = json.load(open(errors)) if os.path.exists(errors) else {}
+        error = due[path].pop(0) if due.get(path) else None
+        if error:
+            json.dump(due, open(errors, "w"))
+            self.send_response(200 if error == "cut" else error)
+            if error == "cut":
+                self.send_header("Content-Length", "1000")
+            self.end_headers()
+            self.wfile.write(b"{")
+            return
         body = json.load(open(sys.argv[1])).get(path)
         if body is None:
             self.send_response(404)
@@ -1099,7 +1113,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
 server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
 with open(portfile + ".tmp", "w") as f:
     f.write(str(server.server_address[1]))
-import os
 os.replace(portfile + ".tmp", portfile)
 server.serve_forever()
 PY
@@ -1115,13 +1128,13 @@ cat > "$WORK/mb-routes.json" <<'JSON'
  "/ws/2/recording/vid-ten": {"id": "vid-ten", "video": true, "relations": [
      {"type": "free streaming", "target-type": "url", "url": {"resource": "https://www.youtube.com/watch?v=mbvideo0001"}}]}}
 JSON
-rm -f "$WORK/mb-port" "$WORK/mb-requests"
-python3 "$WORK/fake-mb.py" "$WORK/mb-routes.json" "$WORK/mb-requests" "$WORK/mb-port" > "$WORK/mb-server.log" 2>&1 &
+rm -f "$WORK/mb-port" "$WORK/mb-requests" "$WORK/mb-errors.json"
+python3 "$WORK/fake-mb.py" "$WORK/mb-routes.json" "$WORK/mb-requests" "$WORK/mb-port" "$WORK/mb-errors.json" > "$WORK/mb-server.log" 2>&1 &
 MBPID=$!
 trap 'kill "$MBPID" 2>/dev/null; rm -rf "$WORK"' EXIT
 for _ in $(seq 100); do [[ -s "$WORK/mb-port" ]] && break; sleep 0.1; done
 MB="http://127.0.0.1:$(cat "$WORK/mb-port")/ws/2/"
-mbrun() { local url=$1; shift; rm -f "$WORK/site-args"; env -u MVPLAYER_NO_MUSICBRAINZ MVPLAYER_MUSICBRAINZ_URL="$url" MVPLAYER_ACOUSTID_URL="${ACOUSTID:-${url%/ws/2/}/v2/lookup}" MVPLAYER_YTDLP="$CHAN" timeout 120 "$BUILD/mvplayer-import" --allow-still-images --jobs 1 "$@" 2>&1 | grep -E "^\[import\]|^done:" | cut -c1-200; }
+mbrun() { local url=$1; shift; rm -f "$WORK/site-args"; env -u MVPLAYER_NO_MUSICBRAINZ MVPLAYER_MUSICBRAINZ_WAIT_SECS=0 MVPLAYER_MUSICBRAINZ_URL="$url" MVPLAYER_ACOUSTID_URL="${ACOUSTID:-${url%/ws/2/}/v2/lookup}" MVPLAYER_YTDLP="$CHAN" timeout 120 "$BUILD/mvplayer-import" --allow-still-images --jobs 1 "$@" 2>&1 | grep -E "^\[import\]|^done:" | cut -c1-200; }
 lastlookup() { python3 -c "import json, sys; print(json.dumps([e for e in map(json.loads, open(sys.argv[1])) if e.get('event') == 'lookup'][-1].get(sys.argv[2])))" "$WORK/$1/.mvplayer/import-log.jsonl" "$2"; }
 echo '{"abr": 96, "acodec": "opus", "channel": "Label Works", "channel_id": "UClabel", "channel_follower_count": 120}' > "$WORK/site-info.json"
 echo '{"id": "mbvideo0001", "title": "Ten (Music Video)", "channel": "Label Works", "channel_id": "UClabel", "duration": 50, "channel_follower_count": 120}' > "$WORK/site-page.json"
@@ -1163,6 +1176,50 @@ OUT=$(ACOUSTID="http://127.0.0.1:9/v2/lookup" mbrun "$MB" --music-dir "$WORK/lib
 [[ "$(ask mvlib-mb4 "$STATES")" == "[('Ten', 'done', 'mbvideo0001')]" ]]
 python3 -c "import json, sys; m = json.loads(sys.argv[1]); assert m['by'] == ['title'] and m['acoustidError'] and 'error' not in m, m" "$(lastlookup mvlib-mb4 musicbrainz)"
 [[ "$(ask mvlib-mb4 "SELECT uploads, checked_until < strftime('%s', 'now') + 2 * 86400 FROM music_videos")" == "[('mbvideo0001', 1)]" ]]
+# B17: a 504, and an answer that breaks off, are each asked again, and the
+# answer after them counts; a record MusicBrainz does not have (404) is asked
+# for once. However short the wait, there is a second between two requests.
+# Bugs caught: 0, False positives: 0
+asked() { grep -c "^$1?" "$WORK/mb-requests" || true; }
+echo '{"/ws/2/artist/": [404], "/ws/2/recording": [504], "/ws/2/recording/rec-ten": ["cut"]}' > "$WORK/mb-errors.json"
+: > "$WORK/mb-requests"
+OUT=$(mbrun "$MB" --music-dir "$WORK/lib17" --mv-dir "$WORK/mvlib-mb5"); echo "$OUT"
+[[ "$(ask mvlib-mb5 "$STATES")" == "[('Ten', 'done', 'mbvideo0001')]" ]]
+[[ "$(lastlookup mvlib-mb5 musicbrainz)" == '{"by": ["title"], "recordings": ["rec-ten"], "uploads": ["mbvideo0001"]}' ]]
+[[ "$(asked /ws/2/artist/) $(asked /ws/2/recording) $(asked /ws/2/recording/rec-ten) $(asked /ws/2/recording/vid-ten)" == "1 2 2 1" ]]
+python3 -c "import sys; t = [float(l.rsplit('at=', 1)[1]) for l in open(sys.argv[1]) if 'at=' in l]; assert min(b - a for a, b in zip(t, t[1:])) > 0.5, t" "$WORK/mb-requests"
+# Three errors: MusicBrainz is not reached (B13), and is not asked a fourth
+# time. An error that is the request's own fault (400) is not asked again.
+# Bugs caught: 0, False positives: 0
+echo '{"/ws/2/artist/": [400], "/ws/2/recording": [504, 503, "cut"]}' > "$WORK/mb-errors.json"
+: > "$WORK/mb-requests"
+OUT=$(mbrun "$MB" --music-dir "$WORK/lib17" --mv-dir "$WORK/mvlib-mb6"); echo "$OUT"
+[[ "$(ask mvlib-mb6 "$STATES")" == "[('Ten', 'not_found', None)]" && "$(lastlookup mvlib-mb6 musicbrainz)" == *'"error": '* ]]
+[[ "$(asked /ws/2/artist/) $(asked /ws/2/recording)" == "1 3" ]]
+[[ "$(ask mvlib-mb6 "SELECT uploads, checked_until < strftime('%s', 'now') + 2 * 86400 FROM music_videos")" == "[('', 1)]" ]]
+# Stopped while it waits to ask again, for the artist's channels or for the
+# recording: it is over at once, and does not count as MusicBrainz not
+# reached, which would keep it from being asked for a day.
+# Bugs caught: 0, False positives: 0
+if [[ -z "$EXE" ]]; then
+    for path in /ws/2/artist/ /ws/2/recording; do
+        rm -rf "$WORK/mvlib-mb7"
+        echo "{\"$path\": [504]}" > "$WORK/mb-errors.json"
+        : > "$WORK/mb-requests"
+        env -u MVPLAYER_NO_MUSICBRAINZ MVPLAYER_MUSICBRAINZ_WAIT_SECS=60 MVPLAYER_MUSICBRAINZ_URL="$MB" MVPLAYER_ACOUSTID_URL="${MB%/ws/2/}/v2/lookup" MVPLAYER_YTDLP="$CHAN" \
+            "$BUILD/mvplayer-import" --allow-still-images --jobs 1 --music-dir "$WORK/lib17" --mv-dir "$WORK/mvlib-mb7" > "$WORK/mb-stopped.log" 2>&1 &
+        STOPPED=$!
+        for _ in $(seq 300); do [[ $(asked "$path") -gt 0 ]] && break; sleep 0.1; done
+        sleep 0.5
+        kill -TERM "$STOPPED"
+        for _ in $(seq 100); do kill -0 "$STOPPED" 2>/dev/null || break; sleep 0.1; done
+        if kill -KILL "$STOPPED" 2>/dev/null; then echo "still waiting for MusicBrainz 10 s after it was stopped"; exit 1; fi
+        [[ "$(asked "$path")" == 1 && "$(ask mvlib-mb7 "SELECT state FROM tracks")" == "[('pending',)]" ]]
+        [[ "$(ask mvlib-mb7 "SELECT COUNT(*) FROM music_videos")" == "[(0,)]" ]]
+        [[ "$path" != /ws/2/artist/ || "$(ask mvlib-mb7 "SELECT COUNT(*) FROM artist_channels")" == "[(0,)]" ]]
+    done
+fi
+rm -f "$WORK/mb-errors.json"
 # MusicBrainz gone: a re-import goes by what was kept, and the video stays.
 kill "$MBPID"; wait "$MBPID" 2>/dev/null || true
 trap 'rm -rf "$WORK"' EXIT

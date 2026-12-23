@@ -22,13 +22,13 @@ QString channelIdOf(const QString &url)
 
 namespace ArtistChannels {
 
-QStringList fromMusicBrainz(const QString &artist, QString *error)
+QStringList fromMusicBrainz(const QString &artist, QString *error, const std::atomic<bool> *cancel)
 {
     QUrlQuery q;
     // An exact name, in any of the artist's spellings.
     q.addQueryItem(QStringLiteral("query"), QStringLiteral("artist:\"%1\" OR alias:\"%1\"").arg(QString(artist).replace(QLatin1Char('"'), QString())));
     q.addQueryItem(QStringLiteral("limit"), QStringLiteral("3"));
-    const QByteArray found = MusicBrainz::get(QStringLiteral("artist/"), q, error);
+    const QByteArray found = MusicBrainz::get(QStringLiteral("artist/"), q, error, nullptr, cancel);
     if (found.isEmpty())
         return {};
     QString id;
@@ -44,7 +44,7 @@ QStringList fromMusicBrainz(const QString &artist, QString *error)
         return {};
     QUrlQuery rq;
     rq.addQueryItem(QStringLiteral("inc"), QStringLiteral("url-rels"));
-    const QByteArray detail = MusicBrainz::get(QStringLiteral("artist/") + id, rq, error);
+    const QByteArray detail = MusicBrainz::get(QStringLiteral("artist/") + id, rq, error, nullptr, cancel);
     QStringList ids;
     for (const QJsonValue &v : QJsonDocument::fromJson(detail).object().value(QLatin1String("relations")).toArray()) {
         const QString cid = channelIdOf(v.toObject().value(QLatin1String("url")).toObject().value(QLatin1String("resource")).toString());
@@ -66,7 +66,8 @@ bool knownArtistChannel(Database &db, const QStringList &artistNames, const QStr
     return false;
 }
 
-bool isArtistChannel(Database &db, const QStringList &artistNames, const QString &channelId, const QString &channelName)
+bool isArtistChannel(Database &db, const QStringList &artistNames, const QString &channelId, const QString &channelName,
+                     const std::atomic<bool> *cancel)
 {
     // A channel the user allowed is an artist's channel for every track.
     if (db.channelAllowed(channelId))
@@ -78,11 +79,13 @@ bool isArtistChannel(Database &db, const QStringList &artistNames, const QString
         // (Tests run without the network.)
         if (!db.artistChannelsKnown(name) && MusicBrainz::enabled()) {
             QString error;
-            const QStringList ids = fromMusicBrainz(name, &error);
+            const QStringList ids = fromMusicBrainz(name, &error, cancel);
             if (error.isEmpty()) {
                 for (const QString &cid : ids)
                     db.addArtistChannel(name, cid, QString(), QStringLiteral("musicbrainz"));
                 db.setArtistChannelsKnown(name, ids.isEmpty() ? 30 : 180);
+            } else if (cancel && *cancel) {
+                return false; // stopped, which is no answer: asked again next time
             } else {
                 // Not asked again for a day.
                 db.setArtistChannelsKnown(name, 1);

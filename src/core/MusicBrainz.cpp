@@ -27,6 +27,75 @@ namespace {
 QMutex g_pace;
 QElapsedTimer g_last;
 
+// B17: how long after an error the same request is made again, each time.
+constexpr int kAgainAfterSecs[] = {2, 5};
+
+bool stopped(const std::atomic<bool> *cancel)
+{
+    return cancel && *cancel;
+}
+
+// Until `ms` have passed, `reply` is finished or `cancel` is set.
+void waitFor(int ms, const std::atomic<bool> *cancel, QNetworkReply *reply = nullptr)
+{
+    QEventLoop loop;
+    QTimer::singleShot(ms, &loop, &QEventLoop::quit);
+    if (reply)
+        QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    QTimer look;
+    QObject::connect(&look, &QTimer::timeout, &loop, [&] {
+        if (stopped(cancel))
+            loop.quit();
+    });
+    if (cancel)
+        look.start(100);
+    loop.exec();
+}
+
+struct Answer {
+    QByteArray body;
+    QString error;
+    bool missing = false; // it has no such record
+    bool again = false;   // an error that is worth asking again (B17)
+};
+
+// One request, in its turn.
+Answer ask(const QUrl &url, const std::atomic<bool> *cancel)
+{
+    Answer a;
+    {
+        QMutexLocker lock(&g_pace);
+        const qint64 since = g_last.isValid() ? g_last.elapsed() : 1100;
+        if (since < 1100 && !stopped(cancel))
+            QThread::msleep(1100 - since);
+        g_last.restart();
+    }
+    if (stopped(cancel)) {
+        a.error = QStringLiteral("cancelled");
+        return a;
+    }
+    QNetworkAccessManager net;
+    QNetworkRequest req(url);
+    req.setHeader(QNetworkRequest::UserAgentHeader,
+                  QStringLiteral("mvplayer/%1 (https://github.com/brpjerry/mvplayer)").arg(QCoreApplication::applicationVersion()));
+    QNetworkReply *reply = net.get(req);
+    waitFor(20000, cancel, reply);
+    const int status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
+    if (!reply->isFinished()) {
+        a.error = stopped(cancel) ? QStringLiteral("cancelled") : QStringLiteral("timed out");
+    } else if (reply->error() == QNetworkReply::NoError) {
+        a.body = reply->readAll();
+    } else if (status == 404) {
+        a.missing = true;
+    } else {
+        a.error = reply->errorString();
+        a.again = status / 100 == 5 || reply->error() == QNetworkReply::RemoteHostClosedError;
+    }
+    reply->abort();
+    reply->deleteLater();
+    return a;
+}
+
 QString firstValue(const TrackInfo &track, const char *tag)
 {
     return track.tags.value(QLatin1String(tag)).toString().section(QStringLiteral("; "), 0, 0).trimmed();
@@ -69,41 +138,27 @@ bool enabled()
     return !qEnvironmentVariableIsSet("MVPLAYER_NO_MUSICBRAINZ");
 }
 
-QByteArray get(const QString &path, QUrlQuery query, QString *error, bool *missing)
+QByteArray get(const QString &path, QUrlQuery query, QString *error, bool *missing, const std::atomic<bool> *cancel)
 {
-    if (missing)
-        *missing = false;
-    {
-        QMutexLocker lock(&g_pace);
-        if (g_last.isValid() && g_last.elapsed() < 1100)
-            QThread::msleep(1100 - g_last.elapsed());
-        g_last.restart();
-    }
     // (Tests stand a server of their own in for it.)
     QUrl url(qEnvironmentVariable("MVPLAYER_MUSICBRAINZ_URL", QStringLiteral("https://musicbrainz.org/ws/2/")) + path);
     query.addQueryItem(QStringLiteral("fmt"), QStringLiteral("json"));
     url.setQuery(query);
-    QNetworkAccessManager net;
-    QNetworkRequest req(url);
-    req.setHeader(QNetworkRequest::UserAgentHeader,
-                  QStringLiteral("mvplayer/%1 (https://github.com/brpjerry/mvplayer)").arg(QCoreApplication::applicationVersion()));
-    QNetworkReply *reply = net.get(req);
-    QEventLoop loop;
-    QTimer::singleShot(20000, &loop, &QEventLoop::quit);
-    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-    loop.exec();
-    QByteArray out;
-    if (reply->isFinished() && reply->error() == QNetworkReply::NoError) {
-        out = reply->readAll();
-    } else if (reply->isFinished() && reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt() == 404) {
-        if (missing)
-            *missing = true;
-    } else if (error) {
-        *error = reply->isFinished() ? reply->errorString() : QStringLiteral("timed out");
+    Answer a = ask(url, cancel);
+    for (int secs : kAgainAfterSecs) {
+        if (!a.again || stopped(cancel))
+            break;
+        // (Tests do not wait as long.)
+        if (qEnvironmentVariableIsSet("MVPLAYER_MUSICBRAINZ_WAIT_SECS"))
+            secs = qEnvironmentVariableIntValue("MVPLAYER_MUSICBRAINZ_WAIT_SECS");
+        waitFor(secs * 1000, cancel);
+        a = ask(url, cancel);
     }
-    reply->abort();
-    reply->deleteLater();
-    return out;
+    if (missing)
+        *missing = a.missing;
+    if (error && !a.error.isEmpty())
+        *error = a.error;
+    return a.body;
 }
 
 QString question(const TrackInfo &track, const QByteArray &packedPrint)
@@ -114,7 +169,8 @@ QString question(const TrackInfo &track, const QByteArray &packedPrint)
         .join(QLatin1Char('|'));
 }
 
-QStringList recordingsOf(const TrackInfo &track, const QByteArray &packedPrint, QStringList *ways, QString *error, QString *acoustidError)
+QStringList recordingsOf(const TrackInfo &track, const QByteArray &packedPrint, QStringList *ways, QString *error, QString *acoustidError,
+                         const std::atomic<bool> *cancel)
 {
     QStringList out;
     const auto found = [&](const QString &way, const QStringList &recordings) {
@@ -138,7 +194,7 @@ QStringList recordingsOf(const TrackInfo &track, const QByteArray &packedPrint, 
     const QString isrc = firstValue(track, "ISRC").toUpper().remove(QLatin1Char('-')).remove(QLatin1Char(' '));
     if (isrcForm.match(isrc).hasMatch()) {
         bool missing = false;
-        const QByteArray answer = get(QStringLiteral("isrc/") + isrc, {}, error, &missing);
+        const QByteArray answer = get(QStringLiteral("isrc/") + isrc, {}, error, &missing, cancel);
         if (!error->isEmpty())
             return {};
         if (!missing)
@@ -152,7 +208,7 @@ QStringList recordingsOf(const TrackInfo &track, const QByteArray &packedPrint, 
         QUrlQuery q;
         q.addQueryItem(QStringLiteral("query"), QStringLiteral("recording:\"%1\" AND (artist:\"%2\" OR artistname:\"%2\")").arg(title, artist));
         q.addQueryItem(QStringLiteral("limit"), QStringLiteral("10"));
-        const QByteArray answer = get(QStringLiteral("recording"), q, error);
+        const QByteArray answer = get(QStringLiteral("recording"), q, error, nullptr, cancel);
         if (!error->isEmpty())
             return {};
         found(QStringLiteral("title"), audioRecordings(QJsonDocument::fromJson(answer).object().value(QLatin1String("recordings")).toArray(), track.duration, 100));
@@ -160,14 +216,14 @@ QStringList recordingsOf(const TrackInfo &track, const QByteArray &packedPrint, 
     return out;
 }
 
-QStringList musicVideosOf(const QStringList &recordings, QString *error)
+QStringList musicVideosOf(const QStringList &recordings, QString *error, const std::atomic<bool> *cancel)
 {
     QStringList videos;
     for (const QString &recording : recordings) {
         QUrlQuery q;
         q.addQueryItem(QStringLiteral("inc"), QStringLiteral("recording-rels"));
         bool missing = false;
-        const QByteArray detail = get(QStringLiteral("recording/") + recording, q, error, &missing);
+        const QByteArray detail = get(QStringLiteral("recording/") + recording, q, error, &missing, cancel);
         if (!error->isEmpty())
             return {};
         for (const QJsonValue &v : QJsonDocument::fromJson(detail).object().value(QLatin1String("relations")).toArray()) {
@@ -185,7 +241,7 @@ QStringList musicVideosOf(const QStringList &recordings, QString *error)
         QUrlQuery q;
         q.addQueryItem(QStringLiteral("inc"), QStringLiteral("url-rels"));
         bool missing = false;
-        const QByteArray detail = get(QStringLiteral("recording/") + video, q, error, &missing);
+        const QByteArray detail = get(QStringLiteral("recording/") + video, q, error, &missing, cancel);
         if (!error->isEmpty())
             return {};
         for (const QJsonValue &v : QJsonDocument::fromJson(detail).object().value(QLatin1String("relations")).toArray()) {
