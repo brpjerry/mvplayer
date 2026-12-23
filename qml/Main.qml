@@ -1353,7 +1353,7 @@ ApplicationWindow {
                 scrubbing: playerView.scrubbing, scrubHold: playerView.scrubHold, resuming: playerView.resuming, playingNow: window.playingNow,
                 hwdec: mpv.hwdec, videoSize: mpv.videoSize.width + "x" + mpv.videoSize.height,
                 audioTrack: mpv.audioTrack, audioTracks: mpv.audioTracks.length, libraryHere: controlBar.libraryHere, librarySpans: controlBar.libSpans.length,
-                jobs: App.jobs.rowCount(), // the lookups listed in the import panel
+                jobs: App.jobs.rowCount(), noVideo: topBar.importPanel.unmatched.map(t => t.title), // the lookups listed in the import panel, and its tracks without a video (as last shown)
                 busy: App.busy, scanning: App.scanning, status: App.statusText, counts: App.trackCounts,
                 untracked: App.untrackedCount, autoExpand: App.autoExpand, subtitleOutline: App.subtitleOutline, subtitleShadow: App.subtitleShadow,
                 subtitleLangs: App.subtitleLangs, subtitlesOn: App.subtitlesOn, hasSubtitles: window.mpv.hasSubtitles,

@@ -87,7 +87,8 @@ def main():
     # Another base directory, and a rescan, are the same library: it plays on.
     before = play_album(0, "Ada 1")
     for name, command, tracks in (("a narrower base directory", "base-dir " + os.path.join(music, "Ada"), 2),
-                                  ("the wider one again", "base-dir " + music, 4), ("a rescan", "rescan", 4)):
+                                  ("the wider one again", "base-dir " + music, 4), ("all of it ticked again", "check-folder " + music, 4),
+                                  ("a rescan", "rescan", 4)):
         player(command)
         s = check(name + " is read", ready(tracks), 20)
         before = check(name + ": the same track plays on", lambda s: s["playing"] == "Ada 1" and s["queueLength"] == 2
@@ -168,6 +169,20 @@ def main():
     check("the review panel: the second library's", lambda s: s["panelVideo"] == 2 and s["panelTitle"] == "Ben 2" and s["panelFile"].endswith("/Ben/2.flac"),
           also=("panelVideo", "panelTitle", "panelFile"))
     check("the second library is read again", ready(), 20)
+
+    # Bugs caught: 0, False positives: 0
+    # The same with the review panel on show, and with the import panel open:
+    # it lists the tracks without a video, which are as many in both.
+    player("imports on")
+    check("the import panel: the second library's", lambda s: sorted(s["noVideo"]) == ["Ada 1", "Ada 2"], also=("noVideo",))
+    open_library(first)
+    check("the import panel: the first library's", lambda s: sorted(s["noVideo"]) == ["Ben 1", "Ben 2"], also=("noVideo",))
+    check("the review panel too", lambda s: s["panel"] and s["panelVideo"] == 2 and s["panelTitle"] == "Ada 2" and s["panelFile"].endswith("/Ada/2.flac"),
+          also=("panelVideo", "panelTitle", "panelFile"))
+    player("imports off")
+    check("the first library is read again", ready(), 20)
+    open_library(second)
+    check("and the second", ready(), 20)
 
     # Bugs caught: 0, False positives: 0
     # What was under way in the old library ends with it, and is not told of

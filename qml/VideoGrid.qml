@@ -320,6 +320,8 @@ Item {
         property var editIds: []
         readonly property bool canEdit: !(video.review || video.orphan)
         function pick() {
+            if (editIds.length === 0) // closed by closeMenu, still fading out
+                return
             const ids = editIds
             const subject = ids.length > 1 ? ids.length + " songs" : (video.title || "")
             close()

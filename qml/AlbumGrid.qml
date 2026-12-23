@@ -275,6 +275,8 @@ Item {
             border.color: Theme.line
         }
         function pick(key) {
+            if (row < 0) // closed by closeMenu, still fading out
+                return
             if (key === "play")
                 root.activated(row)
             else if (key === "lookup")
