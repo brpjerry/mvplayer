@@ -88,11 +88,11 @@ try {
     $null = Await ((Session).TryPauseAsync()) ([bool])
     Within 5 { (Status) -eq 'Paused' }
     Check 'pause' (-not (State).playingNow -and (Status) -eq 'Paused') (Status)
-    $to = (Session).GetTimelineProperties().Position.TotalSeconds + 0.6
+    $to = (State).position + 0.6 # (the player's: what Windows shows can be from just before the pause)
     $null = Await ((Session).TryChangePlaybackPositionAsync([long]($to * 10000000))) ([bool])
-    $near = { [math]::Abs((Session).GetTimelineProperties().Position.TotalSeconds - $to) -lt 0.2 }
+    $near = { [math]::Abs((State).position - $to) -lt 0.1 -and [math]::Abs((Session).GetTimelineProperties().Position.TotalSeconds - $to) -lt 0.1 }
     Within 5 $near
-    Check 'a short seek while paused' (& $near) "to $to s, shown $((Session).GetTimelineProperties().Position)"
+    Check 'a short seek while paused' ((& $near) -and -not (State).playingNow -and (Status) -eq 'Paused') "to $to s, at $((State).position) s, shown $((Session).GetTimelineProperties().Position), $(Status)"
     $null = Await ((Session).TryPlayAsync()) ([bool])
     Within 5 { (Status) -eq 'Playing' }
     Check 'play' ((State).playingNow -and (Status) -eq 'Playing') (Status)
