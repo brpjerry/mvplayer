@@ -8,6 +8,7 @@
 #include <QDebug>
 #include <QDir>
 #include <QJsonDocument>
+#include <QMutexLocker>
 #include <QSet>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -154,11 +155,27 @@ VideoInfo readVideo(const QSqlQuery &q)
     return v;
 }
 
+// The calling thread's Database::Transaction, where it is in one: why that
+// has failed, empty while it has not.
+thread_local QString *t_failure = nullptr;
+
+QString reasonOf(const QSqlQuery &q)
+{
+    const QString why = q.lastError().databaseText();
+    return why.isEmpty() ? QStringLiteral("unknown error") : why;
+}
+
 bool run(QSqlQuery &q)
 {
+    // SQLite may have undone a transaction that failed, and would carry out
+    // what is left of it statement by statement.
+    if (t_failure && !t_failure->isEmpty())
+        return false;
     if (q.exec())
         return true;
     qWarning().noquote() << "[db]" << q.lastError().text() << "in" << q.lastQuery();
+    if (t_failure)
+        *t_failure = reasonOf(q);
     return false;
 }
 
@@ -1057,10 +1074,10 @@ qint64 Database::newRecording()
 
 qint64 Database::giveNewRecording(qint64 trackId)
 {
-    const Transaction atOnce(this);
+    Transaction atOnce(this);
     const qint64 recording = newRecording();
     setRecording(trackId, recording);
-    return recording;
+    return atOnce.commit() ? recording : 0;
 }
 
 void Database::resetTracks(const QStringList &fromStates)
@@ -1299,16 +1316,58 @@ void Database::removeCandidate(qint64 videoId, const TrackInfo &track)
 Database::Transaction::Transaction(Database *db)
     : m_db(db)
 {
+    t_failure = &m_error;
     QSqlQuery q(m_db->conn());
-    m_open = q.exec(QStringLiteral("BEGIN IMMEDIATE"));
+    m_began = q.exec(QStringLiteral("BEGIN IMMEDIATE"));
+    if (!m_began) {
+        m_error = reasonOf(q);
+        qWarning().noquote() << "[db] cannot begin a change:" << m_error;
+    }
 }
 
 Database::Transaction::~Transaction()
 {
-    if (!m_open)
+    end(false);
+}
+
+bool Database::Transaction::commit()
+{
+    end(!failed());
+    return !failed();
+}
+
+void Database::Transaction::end(bool save)
+{
+    if (m_ended)
         return;
+    m_ended = true;
+    t_failure = nullptr;
     QSqlQuery q(m_db->conn());
-    q.exec(QStringLiteral("COMMIT"));
+    if (save && !q.exec(QStringLiteral("COMMIT"))) {
+        save = false;
+        m_error = reasonOf(q);
+        qWarning().noquote() << "[db] cannot save a change:" << m_error;
+    }
+    // (Also after a COMMIT that failed: SQLite can leave it open, and then
+    // nobody could write to the library any more.)
+    if (!save && m_began)
+        q.exec(QStringLiteral("ROLLBACK"));
+    if (save || failed()) {
+        QMutexLocker lock(&m_db->m_saveMutex);
+        m_db->m_saveError = m_error;
+    }
+}
+
+QString Database::saveError() const
+{
+    QMutexLocker lock(&m_saveMutex);
+    return m_saveError;
+}
+
+void Database::clearSaveError()
+{
+    QMutexLocker lock(&m_saveMutex);
+    m_saveError.clear();
 }
 
 void Database::clearCandidates(qint64 videoId)
@@ -2105,12 +2164,12 @@ QVector<Database::ListedChannel> Database::channelLists()
     return out;
 }
 
-void Database::removeVideo(qint64 id)
+bool Database::removeVideo(qint64 id)
 {
     QSqlQuery q(conn());
     q.prepare(QStringLiteral("DELETE FROM videos WHERE id = ?"));
     q.addBindValue(id);
-    run(q);
+    return run(q);
 }
 
 bool Database::removeVideoWithoutTracks(qint64 id)

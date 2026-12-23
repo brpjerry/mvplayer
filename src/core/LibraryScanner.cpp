@@ -600,6 +600,8 @@ Result scan(const QStringList &libraryRoots, const QStringList &lookupRoots, Dat
                           {QStringLiteral("sameAs"), member->id}});
                 } else {
                     t.recording = db.giveNewRecording(t.id);
+                    if (t.recording <= 0)
+                        continue; // not saved: without a fingerprint, the next scan identifies it
                     current.insert(t.id, t);
                     reload(t.recording);
                     if (todo[from + i].isNew && !placed.contains(i))

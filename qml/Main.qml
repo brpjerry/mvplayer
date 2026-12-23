@@ -1339,7 +1339,7 @@ ApplicationWindow {
                 subtitleLangs: App.subtitleLangs, subtitlesOn: App.subtitlesOn, hasSubtitles: window.mpv.hasSubtitles,
                 fetchingSubtitles: App.fetchingSubtitles, cookies: App.hasCookies, checkingCookies: App.checkingCookies, cookiesState: App.cookiesState,
                 cookiesStatus: App.cookiesStatus, checkingQuality: App.checkingQuality, reviewCount: App.reviewCount,
-                importPaused: App.importPaused, pauseKind: App.pauseKind, accountOnBotCheck: App.accountOnBotCheck,
+                saveProblem: App.saveProblem, importPaused: App.importPaused, pauseKind: App.pauseKind, accountOnBotCheck: App.accountOnBotCheck,
                 ignoreSmallChannels: App.ignoreSmallChannels, minSubscribers: App.minSubscribers,
                 channelDialog: channelDialog.opened, tagEditor: tagEditor.opened, writingTags: App.writingTags,
                 selectedAlbums: albumGrid.selected.length, selectedVideos: grid.selected.length, selectedQueue: nowPlaying.selected.length,

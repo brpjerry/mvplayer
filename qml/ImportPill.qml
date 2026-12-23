@@ -9,8 +9,11 @@ Item {
     property bool open: false
     signal clicked()
 
-    readonly property bool busy: App.busy
-    readonly property string label: App.statusText
+    // A change that could not be saved comes first: the panel says more.
+    readonly property bool unsaved: App.saveProblem.length > 0
+    readonly property bool busy: App.busy || unsaved
+    readonly property bool warns: App.importPaused || unsaved
+    readonly property string label: unsaved ? "Library not saved" : App.statusText
 
     implicitHeight: 36
     implicitWidth: busy && label.length > 0 ? text.implicitWidth + 50 : 36
@@ -31,18 +34,18 @@ Item {
         x: 10
         anchors.verticalCenter: parent.verticalCenter
         size: 16
-        opacity: root.busy && !App.importPaused ? 1 : 0
+        opacity: root.busy && !root.warns ? 1 : 0
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.normal } }
     }
-    // Waiting out a block by YouTube
+    // Waiting out a block by YouTube, or a library that cannot be saved
     Icon {
         x: 8
         anchors.verticalCenter: parent.verticalCenter
-        path: Icons.pause
+        path: root.unsaved ? Icons.info : Icons.pause
         size: 20
         color: Theme.warn
-        opacity: App.importPaused ? 1 : 0
+        opacity: root.warns ? 1 : 0
         Behavior on opacity { NumberAnimation { duration: Theme.normal } }
     }
     Icon {
@@ -61,7 +64,7 @@ Item {
         x: 36
         anchors.verticalCenter: parent.verticalCenter
         text: root.label
-        color: App.importPaused ? Theme.warn : Theme.textDim
+        color: root.warns ? Theme.warn : Theme.textDim
         font.pixelSize: 12
         font.features: { "tnum": 1 }
         opacity: root.busy ? 1 : 0

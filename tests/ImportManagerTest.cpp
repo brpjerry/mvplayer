@@ -2,6 +2,7 @@
 #include "core/Database.h"
 #include "core/ImportManager.h"
 #include "core/Judge.h"
+#include "core/LibraryScanner.h"
 #include "core/Util.h"
 
 #include <QtTest>
@@ -12,6 +13,7 @@
 #include <QProcess>
 #include <QSignalSpy>
 #include <QSqlDatabase>
+#include <QSqlError>
 #include <QSqlQuery>
 #include <QSqlRecord>
 #include <QTcpServer>
@@ -412,6 +414,87 @@ class ImportManagerTest : public QObject
             }
             QSqlDatabase::removeDatabase(QStringLiteral("look"));
             return out;
+        }
+        // Statements run as another program would, on a connection of their own.
+        bool sql(const QStringList &statements) const
+        {
+            bool ok = true;
+            {
+                QSqlDatabase other = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("other"));
+                other.setDatabaseName(db->file());
+                ok = other.open();
+                for (const QString &s : statements) {
+                    QSqlQuery q(other);
+                    if (!q.exec(s)) {
+                        qWarning() << s << q.lastError().text();
+                        ok = false;
+                    }
+                }
+            }
+            QSqlDatabase::removeDatabase(QStringLiteral("other"));
+            return ok;
+        }
+        // The library cannot save a change any more, as on a full disk: its
+        // first write fails ("first"), its last ("last"), or all of them
+        // succeed and saving them does not ("saving"). Or, for changes made
+        // on this thread, another program has it ("locked"; it is not waited
+        // for as long as usual). And then it can again.
+        bool breakSaving(const QString &how) const
+        {
+            if (how == QLatin1String("locked")) {
+                for (const QString &name : QSqlDatabase::connectionNames()) {
+                    if (const QSqlDatabase ours = QSqlDatabase::database(name, false); ours.databaseName() == db->file())
+                        QSqlQuery(ours).exec(QStringLiteral("PRAGMA busy_timeout = 50"));
+                }
+                QSqlDatabase locker = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("locker"));
+                locker.setDatabaseName(db->file());
+                return locker.open() && QSqlQuery(locker).exec(QStringLiteral("BEGIN IMMEDIATE"));
+            }
+            QStringList out;
+            const QString fail = how == QLatin1String("saving") ? QStringLiteral("INSERT INTO unsaved VALUES (1)")
+                                                               : QStringLiteral("SELECT RAISE(ABORT, 'database or disk is full')");
+            if (how == QLatin1String("saving")) {
+                out << QStringLiteral("CREATE TABLE nowhere (id INTEGER PRIMARY KEY)")
+                    << QStringLiteral("CREATE TABLE unsaved (id INTEGER REFERENCES nowhere(id) DEFERRABLE INITIALLY DEFERRED)");
+            }
+            for (const char *table : {"videos", "tracks", "candidates", "rejected_videos"}) {
+                if (how == QLatin1String("last") && qstrcmp(table, "candidates") != 0)
+                    continue;
+                for (const char *what : {"INSERT", "UPDATE", "DELETE"})
+                    out << QStringLiteral("CREATE TRIGGER broken_%1_%2 BEFORE %2 ON %1 BEGIN %3; END").arg(QLatin1String(table), QLatin1String(what), fail);
+            }
+            return sql(out);
+        }
+        bool mendSaving() const
+        {
+            if (QSqlDatabase::contains(QStringLiteral("locker"))) {
+                QSqlDatabase::removeDatabase(QStringLiteral("locker"));
+                return true;
+            }
+            QStringList out;
+            for (const char *table : {"videos", "tracks", "candidates", "rejected_videos"}) {
+                for (const char *what : {"INSERT", "UPDATE", "DELETE"})
+                    out << QStringLiteral("DROP TRIGGER IF EXISTS broken_%1_%2").arg(QLatin1String(table), QLatin1String(what));
+            }
+            return sql(out << QStringLiteral("DROP TABLE IF EXISTS unsaved") << QStringLiteral("DROP TABLE IF EXISTS nowhere"));
+        }
+        // Everything the library knows, and every file there is of a video.
+        struct Whole {
+            QStringList rows;
+            QMap<QString, QByteArray> files;
+            bool operator==(const Whole &) const = default;
+        };
+        Whole whole() const
+        {
+            return {rows(QStringLiteral("videos")) + rows(QStringLiteral("tracks")) + rows(QStringLiteral("(SELECT rowid AS id, * FROM candidates)"))
+                        + rows(QStringLiteral("(SELECT rowid AS id, * FROM rejected_videos)")),
+                    files()};
+        }
+        // How often the import log has an event.
+        qsizetype logged(const QString &event) const
+        {
+            QFile log(ImportManager::dataDir(mv) + QStringLiteral("/import-log.jsonl"));
+            return log.open(QIODevice::ReadOnly) ? log.readAll().count(QStringLiteral("\"event\":\"%1\"").arg(event).toUtf8()) : 0;
         }
         // What is in the MV folder, by its path there, without the app's own.
         QMap<QString, QByteArray> files() const
@@ -1705,6 +1788,227 @@ private slots:
         QCOMPARE(lib.rows(QStringLiteral("tracks")), tracks);
         QCOMPARE(lib.files(), files);
         QVERIFY(!lib.importer->undoAvailable());
+    }
+
+    static void unsavedKinds()
+    {
+        QTest::addColumn<QString>("how");
+        QTest::newRow("its first write fails") << QStringLiteral("first");
+        QTest::newRow("its writes cannot be saved") << QStringLiteral("saving");
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // ✗ on an orphan while the library cannot be written: the video stays,
+    // with its files, and nothing says that it was deleted. The same where
+    // nothing is set aside, and for all orphans at once. It works afterward.
+    void orphanWhoseDeletionIsNotSaved_data()
+    {
+        unsavedKinds();
+        QTest::newRow("another program has the library") << QStringLiteral("locked");
+    }
+    void orphanWhoseDeletionIsNotSaved()
+    {
+        QFETCH(QString, how);
+        Library lib;
+        const QString one = lib.music + QStringLiteral("/A/one.wav");
+        QVERIFY(writeSong(one) && writeSong(lib.music + QStringLiteral("/A/another.wav")));
+        lib.importer->setSettings(lib.settings());
+        QVERIFY(lib.settle());
+        const qint64 orphan = lib.giveWholeVideo(one, QStringLiteral("one"));
+        QVERIFY(orphan > 0 && QFile::remove(one));
+        QVERIFY(lib.settle());
+        const Library::Whole before = lib.whole();
+        QSignalSpy removed(lib.importer.get(), &ImportManager::videoRemoved);
+
+        QVERIFY(lib.breakSaving(how));
+        for (const bool keepsUndo : {true, false}) {
+            lib.importer->setKeepsUndo(keepsUndo);
+            QVERIFY(!lib.importer->deleteUntracked(orphan));
+            QVERIFY(lib.whole() == before);
+            QVERIFY(!lib.importer->undoAvailable() && lib.asideFiles() == 0);
+        }
+        QCOMPARE(lib.importer->deleteUntracked(), 0);
+        QVERIFY(lib.whole() == before);
+        QCOMPARE(removed.size(), 0);
+        QCOMPARE(lib.logged(QStringLiteral("untracked-deleted")), 0);
+        QVERIFY(!lib.db->saveError().isEmpty());
+
+        QVERIFY(lib.mendSaving());
+        lib.importer->setKeepsUndo(true);
+        QVERIFY(lib.importer->deleteUntracked(orphan));
+        QVERIFY(lib.db->saveError().isEmpty());
+        QVERIFY(!lib.db->video(orphan) && lib.files().isEmpty());
+        QCOMPARE(removed.size(), 1);
+        QVERIFY(lib.undo());
+        QVERIFY(lib.whole() == before);
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // Undo of a deletion while the library cannot be written: the video is
+    // not half back, its files are still set aside, and Undo can be tried
+    // again, which then puts it all back.
+    void undoThatIsNotSaved_data() { unsavedKinds(); }
+    void undoThatIsNotSaved()
+    {
+        QFETCH(QString, how);
+        Library lib;
+        const QString one = lib.music + QStringLiteral("/A/one.wav");
+        QVERIFY(writeSong(one) && writeSong(lib.music + QStringLiteral("/A/another.wav")));
+        lib.importer->setSettings(lib.settings());
+        lib.importer->setKeepsUndo(true);
+        QVERIFY(lib.settle());
+        const qint64 orphan = lib.giveWholeVideo(one, QStringLiteral("one"));
+        QVERIFY(orphan > 0 && QFile::remove(one));
+        QVERIFY(lib.settle());
+        const Library::Whole before = lib.whole();
+        QVERIFY(lib.importer->deleteUntracked(orphan));
+        const Library::Whole deleted = lib.whole();
+        const QString label = lib.importer->undoLabel();
+
+        QVERIFY(lib.breakSaving(how));
+        QSignalSpy added(lib.importer.get(), &ImportManager::videoAdded);
+        for (int again = 0; again < 2; ++again) {
+            QVERIFY(lib.undo());
+            QVERIFY(lib.whole() == deleted);
+            QVERIFY(!QFile::exists(lib.mv + QStringLiteral("/Thé one")));
+            QCOMPARE(lib.asideFiles(), 4);
+            QCOMPARE(lib.importer->undoLabel(), label);
+        }
+        QCOMPARE(added.size(), 0);
+        QCOMPARE(lib.logged(QStringLiteral("undo")), 0);
+        QVERIFY(!lib.db->saveError().isEmpty());
+
+        QVERIFY(lib.mendSaving());
+        QVERIFY(lib.undo());
+        QVERIFY(lib.whole() == before);
+        QCOMPARE(added.size(), 1);
+        QVERIFY(!lib.importer->undoAvailable() && !QFile::exists(lib.asideFolder()));
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // A verdict while the library cannot be written, whichever of its writes
+    // is the one that fails: the video waits for review as before, with the
+    // file it had, and there is nothing to take back. Given again, it counts;
+    // and an Undo that is not saved leaves it standing until the next try.
+    // (Accepting this one writes its file anew: the track's audio goes.)
+    void verdictThatIsNotSaved_data()
+    {
+        QTest::addColumn<bool>("accept");
+        QTest::addColumn<bool>("keepsUndo");
+        QTest::addColumn<QString>("how");
+        for (const bool accept : {true, false}) {
+            for (const bool keepsUndo : {true, false}) {
+                for (const char *how : {"first", "last", "saving"})
+                    QTest::addRow("%s, %s, %s", accept ? "accept" : "reject", keepsUndo ? "in the app" : "headless", how) << accept << keepsUndo << QString::fromLatin1(how);
+            }
+        }
+    }
+    void verdictThatIsNotSaved()
+    {
+        QFETCH(bool, accept);
+        QFETCH(bool, keepsUndo);
+        QFETCH(QString, how);
+        Library lib;
+        const QString alpha = lib.music + QStringLiteral("/alpha.flac");
+        QVERIFY(writeFlac(alpha, 262, QStringLiteral("Alpha"), QStringLiteral("Ann"), QStringLiteral("One")));
+        ImportSettings settings = lib.settings();
+        settings.replaceAudio = false;
+        lib.importer->setSettings(settings);
+        lib.importer->setKeepsUndo(keepsUndo);
+        QVERIFY(lib.settle());
+        const qint64 judged = lib.giveMusicVideo(alpha, QStringLiteral("judged"), 262, true);
+        QVERIFY(judged > 0 && lib.putUnderReview(judged, alpha, 0));
+        const Library::Whole before = lib.whole();
+        const auto judge = [&] {
+            accept ? lib.importer->approveVideo(judged) : lib.importer->rejectVideo(judged);
+            return QTest::qWaitFor([&] { return !lib.importer->settling(); }, 30000);
+        };
+
+        QVERIFY(lib.breakSaving(how));
+        QSignalSpy removed(lib.importer.get(), &ImportManager::videoRemoved);
+        QVERIFY(judge());
+        QCOMPARE(lib.whole().rows, before.rows);
+        QVERIFY(lib.files() == before.files);
+        QCOMPARE(removed.size(), 0);
+        QVERIFY(!lib.importer->undoAvailable() && !QFile::exists(lib.asideFolder()));
+        QCOMPARE(lib.logged(QStringLiteral("verdict")), 0);
+        QVERIFY(!lib.db->saveError().isEmpty());
+
+        QVERIFY(lib.mendSaving());
+        QVERIFY(judge());
+        const Library::Whole after = lib.whole();
+        const std::optional<VideoInfo> v = lib.db->video(judged);
+        QVERIFY(accept ? v && !v->review && v->ytStream == 0 && lib.videoOf(alpha) : !v && after.files.isEmpty());
+        QVERIFY(after.files != before.files);
+        QCOMPARE(lib.logged(QStringLiteral("verdict")), 1);
+        QVERIFY(lib.db->saveError().isEmpty());
+        QCOMPARE(lib.importer->undoAvailable(), keepsUndo);
+        QCOMPARE(QFile::exists(lib.asideFolder()), keepsUndo);
+        if (!keepsUndo)
+            return;
+
+        QVERIFY(lib.breakSaving(how));
+        QVERIFY(lib.undo());
+        QCOMPARE(lib.whole().rows, after.rows);
+        QVERIFY(lib.files() == after.files);
+        QVERIFY(lib.importer->undoAvailable() && lib.asideFiles() == 1);
+        QVERIFY(lib.mendSaving());
+        QVERIFY(lib.undo());
+        QVERIFY(lib.files() == before.files);
+        QVERIFY(lib.db->video(judged) && lib.db->video(judged)->review && lib.db->candidacies(lib.db->tracksByPath().value(alpha)).size() == 1);
+        QVERIFY(!lib.importer->undoAvailable() && !QFile::exists(lib.asideFolder()));
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // Replace… with an upload under review whose candidates cannot be let
+    // go: the track keeps the video it had, and nothing says otherwise. The
+    // next try goes through, with nobody left waiting for that upload.
+    void replaceThatIsNotSaved()
+    {
+        Library lib;
+        const FakeSite site(lib.tmp.filePath(QStringLiteral("site")));
+        const QString alpha = lib.music + QStringLiteral("/alpha.flac"), beta = lib.music + QStringLiteral("/beta.flac");
+        QVERIFY(writeFlac(alpha, 262, QStringLiteral("Alpha"), QStringLiteral("Ann"), QStringLiteral("One")));
+        QVERIFY(writeFlac(beta, 392, QStringLiteral("Beta"), QStringLiteral("Ann"), QStringLiteral("Two")));
+        lib.importer->setSettings(lib.settings());
+        QVERIFY(lib.settle());
+        const qint64 first = lib.giveMusicVideo(beta, QStringLiteral("first"), 523, false);
+        const qint64 other = lib.giveMusicVideo(alpha, QStringLiteral("other"), 262, true);
+        QVERIFY(first > 0 && other > 0 && lib.putUnderReview(other, alpha, 1));
+
+        QVERIFY(lib.breakSaving(QStringLiteral("last")));
+        QVERIFY(lib.replace(first, QStringLiteral("other")));
+        QVERIFY(lib.videoOf(beta) && lib.videoOf(beta)->id == first && lib.hasFile(first) && lib.hasFile(other));
+        QCOMPARE(lib.logged(QStringLiteral("replace")), 0);
+        QCOMPARE(lib.db->tracksByPath().value(alpha).state, QStringLiteral("review"));
+
+        QVERIFY(lib.mendSaving());
+        QVERIFY(lib.replace(first, QStringLiteral("other")));
+        QVERIFY(lib.videoOf(beta) && lib.videoOf(beta)->id == other && lib.hasFile(other) && !lib.db->video(first));
+        QCOMPARE(lib.logged(QStringLiteral("replace")), 1);
+        QCOMPARE(lib.db->tracksByPath().value(alpha).state, QStringLiteral("not_found"));
+        QCOMPARE(lib.db->candidateCount(other), 0);
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // A song new to the library whose number as a recording is not saved is
+    // identified again by the next scan, not left without one for good.
+    void newSongWhoseRecordingIsNotSaved()
+    {
+        qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
+        const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_MIN_TRACK_SECS"); });
+        Library lib;
+        const QString alpha = lib.music + QStringLiteral("/alpha.flac");
+        QVERIFY(writeFlac(alpha, 262, QStringLiteral("Alpha"), QStringLiteral("Ann"), QStringLiteral("One")));
+        const auto scan = [&] { return LibraryScanner::scan({lib.music}, {lib.music}, *lib.db, nullptr, {}); };
+        QVERIFY(lib.sql({QStringLiteral("CREATE TRIGGER broken BEFORE UPDATE OF recording ON tracks WHEN NEW.recording > 0"
+                                        " BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END")}));
+        QVERIFY(scan().events.isEmpty()); // (nor is it said to be queued)
+        QVERIFY(lib.db->tracksByPath().contains(alpha));
+        QCOMPARE(lib.db->tracksByPath().value(alpha).recording, 0);
+        QVERIFY(lib.sql({QStringLiteral("DROP TRIGGER broken")}));
+        scan();
+        QVERIFY(lib.db->tracksByPath().value(alpha).recording > 0);
     }
 };
 

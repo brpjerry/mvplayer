@@ -9,6 +9,7 @@
 import json
 import os
 import socket
+import sqlite3
 import sys
 import time
 
@@ -40,6 +41,7 @@ def main():
     player = Player(sys.argv[1])
     videos = os.path.join(sys.argv[2], "V")
     aside = os.path.join(sys.argv[2], ".mvplayer", "undo")
+    library = os.path.join(sys.argv[2], ".mvplayer", "library.db")
     failed = []
 
     def titles():
@@ -82,10 +84,25 @@ def main():
     def undo():
         player("click " + place("undo-button"))
 
+    def sql(statement):
+        db = sqlite3.connect(library, timeout=20)
+        db.execute(statement)
+        db.commit()
+        db.close()
+
     ALL = ["Four 3", "One 3", "Three 3", "Two 3"]
     player("section orphans")
     check("the orphans are up", lambda: (titles(), player.state()["scanning"]), (["Four", "One", "Three", "Two"], False), 60)
     check("nothing to take back", lambda: player("undo-button"), "not on show")
+
+    # Bugs caught: 0, False positives: 0
+    # The library cannot be saved: the card and its files stay, there is
+    # nothing to take back, and the app says why until a change is saved.
+    sql("CREATE TRIGGER full BEFORE DELETE ON videos BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END")
+    delete("One")
+    check("not saved: the app says so", lambda: "disk is full" in player.state()["saveProblem"], True)
+    check("the card and the files stay", lambda: (titles(), files(), named()), (["Four", "One", "Three", "Two"], ALL, ""))
+    sql("DROP TRIGGER full")
 
     # Bugs caught: 0, False positives: 0
     # One is deleted: its files are gone from the folder, the others close up,
@@ -98,6 +115,7 @@ def main():
         seen.add(player("card video 0"))
     check("deleted: the card and the files", lambda: (titles(), files()), (["Four", "Three", "Two"], ["Four 3", "Three 3", "Two 3"]))
     check("the button names it", named, "Deleted “One”")
+    check("saved: nothing more is said", lambda: player.state()["saveProblem"], "")
     check("the card before it never moved", lambda: seen, {cards[0]})
     check("those after it close up to where cards were", lambda: [place("card video %d" % i) for i in range(3)], cards)
     undo()
