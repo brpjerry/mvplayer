@@ -215,6 +215,7 @@ public:
     void resumeNow();
 
     bool scanning() const { return m_scanning; }
+    bool scanDue() const { return m_rescanWanted || m_debounce.isActive(); } // another one follows in a moment
     int queuedCount() const { return m_queue.size(); }
     int activeCount() const { return m_active; }
     bool busy() const { return m_scanning || m_upgrading || m_reviewJobs > 0 || m_blocked || m_active > 0 || !m_queue.isEmpty() || m_replacing; }

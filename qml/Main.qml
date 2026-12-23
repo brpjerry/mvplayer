@@ -659,6 +659,15 @@ ApplicationWindow {
     }
 
     // ---- Layout ------------------------------------------------------------
+    // The welcome page is on show in place of the grids: there is no library
+    // yet, or the first run has yet to tick its folders and go on.
+    readonly property bool welcoming: !App.configured || App.choosingFolders
+    // Settings, at the folders that are looked up for videos.
+    function openFolders() {
+        settings.showTab("library")
+        settings.scrollTo(0)
+        settings.open()
+    }
     Item {
         id: frame
         anchors.fill: parent
@@ -683,7 +692,7 @@ ApplicationWindow {
             anchors.left: sidebar.right
             anchors.top: parent.top
             anchors.bottom: controlBar.top
-            active: App.mode === "video" && App.videos.section === "review" && !window.fullscreen
+            active: App.mode === "video" && App.videos.section === "review" && !window.fullscreen && !window.welcoming
             playing: player.current
             onStepRequested: (delta) => controlBar.stepCandidate(delta)
             onReplaceRequested: (videoId) => replaceDialog.openFor(videoId)
@@ -729,7 +738,7 @@ ApplicationWindow {
                     Behavior on shown { NumberAnimation { duration: Theme.normal } }
                     opacity: (1 - playerView.cover) * shown
                     scale: 1 - 0.03 * playerView.cover
-                    visible: opacity > 0 && App.configured
+                    visible: opacity > 0 && !window.welcoming
                     enabled: App.mode === "video"
                     searchText: topBar.searchText
                     currentVideoId: player.current ? player.current.videoId : -1
@@ -739,6 +748,7 @@ ApplicationWindow {
                     onRejected: (id) => window.rejectVideo(id)
                     onChannelRequested: (id, allow) => channelDialog.openFor(id, allow)
                     onEditRequested: (ids, subject) => tagEditor.openFor(App.videoTrackIds(ids), ids.length > 1, subject)
+                    onFoldersRequested: window.openFolders()
                 }
 
                 AlbumGrid {
@@ -748,7 +758,7 @@ ApplicationWindow {
                     property real shown: App.mode === "music" ? 1 : 0
                     Behavior on shown { NumberAnimation { duration: Theme.normal } }
                     opacity: shown
-                    visible: opacity > 0 && App.configured
+                    visible: opacity > 0 && !window.welcoming
                     enabled: App.mode === "music"
                     searchText: topBar.searchText
                     currentKey: player.current && player.current.kind === "track" ? player.current.albumKey : ""
@@ -759,8 +769,9 @@ ApplicationWindow {
                 }
 
                 Welcome {
+                    id: welcome
                     anchors.fill: parent
-                    visible: !App.configured
+                    visible: window.welcoming
                 }
             }
         }
@@ -777,7 +788,7 @@ ApplicationWindow {
             anchors.right: parent.right
             anchors.top: parent.top
             anchors.bottom: controlBar.top
-            active: App.mode === "music" && !window.fullscreen && App.musicPanel
+            active: App.mode === "music" && !window.fullscreen && App.musicPanel && !window.welcoming
             queue: player.queue
             index: player.index
             current: player.current
@@ -1228,11 +1239,11 @@ ApplicationWindow {
         case "add-music": App.addMusicDir(arg); return "ok" // ticks a folder (widening the base if it lies outside)
         case "remove-music": App.removeMusicDir(arg); return "ok" // unticks one
         case "base-dir": App.baseDir = arg; return "ok" // the base directory the folder tree shows
-        // choose base|videos|folder|file|cookies|picture: the dialog of that button in Settings or the tag editor (folder, file: to re-import);
+        // choose base|videos|folder|file|cookies|picture|welcome: the dialog of that button in Settings, the tag editor or the welcome page (folder, file: to re-import);
         // choosing <same>: "qt" while that is Qt's own dialog, else "no" (the desktop's is not the app's to see)
         case "choose":
         case "choosing": {
-            const dialog = arg === "picture" ? tagEditor.artDialog : settings.pathDialog(arg)
+            const dialog = arg === "picture" ? tagEditor.artDialog : arg === "welcome" ? welcome.baseDialog : settings.pathDialog(arg)
             if (!dialog) return "no such dialog"
             if (cmd === "choosing") return dialog.qtDialogOpen ? "qt" : "no"
             dialog.open(); return "ok"
@@ -1255,6 +1266,9 @@ ApplicationWindow {
             return JSON.stringify(rows)
         }
         case "sidebar": App.sidebarFacet = arg; return "ok"
+        // The first run's welcome page: welcome-continue is its Continue button. And the button of the empty grid, where it has one.
+        case "welcome-continue": return window.welcoming && welcome.goOn() ? "ok" : "no such button"
+        case "empty-folders": if (!grid.visible || !grid.emptyButton) return "no such button"; grid.foldersRequested(); return "ok"
         case "wheel": { // wheel <pixelDy> <angleDy> <phase>: feed the grid's scroll handler
             const w = arg.split(" ")
             grid.wheel.scroll(parseFloat(w[0]), parseFloat(w[1]), parseInt(w[2]))
@@ -1321,6 +1335,9 @@ ApplicationWindow {
                 accent: "" + Theme.accent, accentColour: App.accent, autoAccent: App.autoAccent, accentSource: "" + Theme.accentSource, theme: App.themeMode, dark: Theme.dark,
                 systemDark: App.systemDark, bg: "" + Theme.bg, baseDir: App.baseDir, musicDirs: App.musicDirs, frameColor: "" + mpv.frameColor,
                 frameColorValid: mpv.frameColorValid, sidebar: App.sidebarFacet,
+                welcome: window.welcoming ? welcome.step : "", // the welcome page: its step (base | folders | missing), or "" where the grids are on show
+                emptyGrid: !window.welcoming && App.videos.count === 0 ? grid.emptyKind : "", // why the video grid is empty (VideoGrid)
+                emptyText: !window.welcoming && App.videos.count === 0 ? grid.emptyText : "",
                 anchor: playerView.anchorAvailable ? [Math.round(playerView.anchorRect.x), Math.round(playerView.anchorRect.y), Math.round(playerView.anchorRect.width)] : null,
                 contentY: grid.view.contentY, flicking: grid.view.flicking, cellHeight: grid.view.cellHeight,
                 albumContentY: albumGrid.view.contentY, albumCellHeight: albumGrid.view.cellHeight,

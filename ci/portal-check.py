@@ -193,6 +193,15 @@ def check_all(player_exe, work):
         portal.version = 2
         ipc("choose folder")
         check("a portal too old for folders: Qt's dialog", wait(lambda: ipc("choosing folder") == "qt") and len(portal.asked) == 1)
+
+        # Bugs caught: 0, False positives: 0
+        # The welcome page's own button. The page is still up: Continue was
+        # never pressed.
+        portal.version = 4
+        portal.answers_first = first.as_uri()
+        ipc("choose welcome")
+        check("the welcome page: the folder chosen, and its folders to tick",
+              wait(lambda: base_dir() == str(first)) and json.loads(ipc("state"))["welcome"] == "folders", base_dir())
         ipc("quit")
         player.wait(15)
         del name

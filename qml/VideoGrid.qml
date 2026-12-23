@@ -25,6 +25,8 @@ Item {
     signal channelRequested(var videoId, bool allow)
     // Edit the tags of these videos' tracks (one song, or a batch).
     signal editRequested(var videoIds, string subject)
+    // The empty grid's button: the folders to look up, in Settings.
+    signal foldersRequested()
 
     readonly property alias view: grid
     readonly property alias wheel: wheel
@@ -431,6 +433,61 @@ Item {
         wheel: root.wheel
     }
 
+    // Why the grid is empty. In the library section, only "notFound" says
+    // that no video could be found: every track was looked up.
+    readonly property bool lookupChosen: App.musicDirs.length > 0 || App.lookupAlbums.length > 0
+    readonly property string emptyKind: {
+        if (searchText.trim().length > 0 || (App.videos.facetType !== "all" && App.videos.facetType !== "recent"))
+            return "filter"
+        if (App.videos.section !== "library") // empty, these are not a failed search
+            return App.videos.section
+        const c = App.trackCounts
+        const waiting = c.pending > 0 // (one that is being looked up is among them)
+        if (c.total === undefined) // (no library is open)
+            return "unavailable"
+        if (waiting && App.importPaused)
+            return "paused"
+        if (App.remaining > 0 || ((App.scanning || App.scanDue) && (waiting || lookupChosen)))
+            return "looking"
+        if (App.reviewCount > 0)
+            return "toReview"
+        if (waiting || c.failed > 0) // (one that failed is tried again)
+            return "later"
+        if (!(c.total > 0)) // (a re-import looks up tracks outside them too)
+            return lookupChosen ? "noTracks" : "unticked"
+        return c.not_found === c.total ? "notFound" : "other"
+    }
+    readonly property string emptyTitle: {
+        switch (emptyKind) {
+        case "filter": return "No videos match"
+        case "review": return "Nothing to review"
+        case "orphans": return "No orphaned videos"
+        case "looking": return "Looking for music videos…"
+        case "paused": return App.statusText
+        case "unticked": return "No folder is ticked"
+        case "unavailable": return "The video library cannot be opened"
+        }
+        return "No music videos yet"
+    }
+    readonly property string emptyText: {
+        switch (emptyKind) {
+        case "filter": return searchText.trim().length > 0 ? "Nothing in this view matches “" + searchText.trim() + "”." : "Nothing here yet."
+        case "review": return "Videos that wait for your verdict appear here."
+        case "orphans": return "Videos whose tracks are gone from the music folders appear here."
+        case "looking": return "Videos appear here as soon as each one is found, checked against your track and downloaded."
+        case "paused": return "The tracks that are left are looked up after that. The import button at the top says why."
+        case "unticked": return "Music videos are looked up for the tracks in the folders you tick. Your music plays without that: switch to Music at the top."
+        case "toReview": return (App.reviewCount === 1 ? "A video waits" : App.reviewCount + " videos wait") + " for your verdict: the review button at the top shows " + (App.reviewCount === 1 ? "it." : "them.")
+        case "later": return "Some tracks are still to be looked up. A lookup that failed is tried again later."
+        case "noTracks": return "No music files were found for the folders and albums you chose."
+        case "unavailable": return "Its folder is " + App.displayPath(App.mvDir) + ". Check that it can be written to, or choose another one in Settings → Library."
+        case "notFound": return "None of the tracks that were looked up has a music video that could be found."
+        }
+        return "There is no video to show. The import button at the top says how each of your tracks stands."
+    }
+
+    readonly property bool emptyButton: grid.count === 0 && (emptyKind === "unticked" || emptyKind === "noTracks")
+
     // Empty states
     Column {
         anchors.centerIn: parent
@@ -440,10 +497,6 @@ Item {
         visible: opacity > 0
         Behavior on opacity { NumberAnimation { duration: Theme.normal } }
 
-        readonly property bool filtering: root.searchText.trim().length > 0 || App.videos.facetType !== "all"
-        // Review and Orphans empty are not a failed search.
-        readonly property string sectionEmpty: !filtering && App.videos.section !== "library" ? App.videos.section : ""
-
         Item {
             anchors.horizontalCenter: parent.horizontalCenter
             width: 56
@@ -451,23 +504,22 @@ Item {
             Spinner {
                 anchors.centerIn: parent
                 size: 30
-                visible: !parent.parent.filtering && parent.parent.sectionEmpty === "" && App.busy
+                visible: root.emptyKind === "looking"
             }
             Icon {
                 anchors.centerIn: parent
-                visible: parent.parent.filtering || parent.parent.sectionEmpty !== "" || !App.busy
-                path: parent.parent.filtering ? Icons.search : parent.parent.sectionEmpty === "review" ? Icons.review : Icons.movie
+                visible: root.emptyKind !== "looking"
+                path: root.emptyKind === "filter" ? Icons.search
+                    : root.emptyKind === "review" || root.emptyKind === "toReview" ? Icons.review
+                    : root.emptyKind === "unticked" || root.emptyKind === "noTracks" ? Icons.folder
+                    : root.emptyKind === "paused" ? Icons.pause : Icons.movie
                 size: 40
                 color: Theme.textFaint
             }
         }
         Text {
             anchors.horizontalCenter: parent.horizontalCenter
-            text: parent.filtering ? "No videos match"
-                : parent.sectionEmpty === "review" ? "Nothing to review"
-                : parent.sectionEmpty === "orphans" ? "No orphaned videos"
-                : App.busy ? "Looking for music videos…"
-                : "No music videos yet"
+            text: root.emptyTitle
             color: Theme.text
             font.pixelSize: 17
             font.weight: Font.DemiBold
@@ -478,13 +530,19 @@ Item {
             width: Math.min(420, root.width - 80)
             wrapMode: Text.WordWrap
             lineHeight: 1.3
-            text: parent.filtering ? (root.searchText.trim().length > 0 ? "Nothing in this view matches “" + root.searchText.trim() + "”." : "Nothing here yet.")
-                : parent.sectionEmpty === "review" ? "Videos that wait for your verdict appear here."
-                : parent.sectionEmpty === "orphans" ? "Videos whose tracks are gone from the music folders appear here."
-                : App.busy ? "Videos appear here as soon as each one is found, checked against your track and downloaded."
-                : "None of the tracks in your music folders has a music video that could be found."
+            text: root.emptyText
             color: Theme.textDim
             font.pixelSize: 13
+        }
+        Item { width: 1; height: 4; visible: folders.visible }
+        FlatButton {
+            id: folders
+            anchors.horizontalCenter: parent.horizontalCenter
+            visible: root.emptyButton
+            text: "Choose folders"
+            icon: Icons.folder
+            primary: true
+            onClicked: root.foldersRequested()
         }
     }
 }

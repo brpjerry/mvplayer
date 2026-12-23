@@ -2021,4 +2021,28 @@ if [[ -z "$EXE" ]]; then
         exit 1
     fi
 fi
+
+# The first run, from an empty configuration on (ci/first-run-check.py, which
+# starts the player itself): three songs in a folder each, and a stand-in that
+# finds nothing, waits or fails as the check wants it.
+if [[ -z "$EXE" ]]; then
+    echo "== the first run"
+    FIRST="$WORK/first-run"
+    mkdir -p "$FIRST/music/Ada" "$FIRST/music/Ben" "$FIRST/music/Cal"
+    cp "$WORK/lib-ui/S/01.flac" "$FIRST/music/Ada/"
+    cp "$WORK/lib-ui/S/02.flac" "$FIRST/music/Ben/"
+    ffmpeg -v error -y -f lavfi -i "$(song 277 37)" -metadata title="Third" -metadata artist=Sam -metadata album=Zinc "$FIRST/music/Cal/03.flac"
+    cat > "$FIRST/yt-dlp" <<FAKE
+#!/bin/sh
+while [ -e "$FIRST/hold" ]; do sleep 0.1; done
+if [ -e "$FIRST/fail" ]; then echo "ERROR: the stand-in fails" >&2; exit 1; fi
+exec "$EMPTY" "\$@"
+FAKE
+    chmod +x "$FIRST/yt-dlp"
+    if ! MVPLAYER_YTDLP="$FIRST/yt-dlp" MVPLAYER_NO_ACOUSTID=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+        python3 "$(dirname "$0")/first-run-check.py" "$FIRST" "$BUILD/mvplayer" --mute; then
+        cat "$FIRST/log"
+        exit 1
+    fi
+fi
 echo "smoke ok"

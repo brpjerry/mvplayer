@@ -126,6 +126,15 @@ as below). Headless, `--library-dir` names the music library and
 are the whole library, and a run is refused where the library holds tracks
 outside them. `--lookup-album "<album artist>/<album>"` asks for an album.
 
+The first start asks for the base directory and then shows that tree on the
+same page, until **Continue**: with no folder ticked MV Player plays the
+music and looks for no videos. A start that finds the base directory missing,
+with nothing known of its music yet, says so and offers to look again or to
+select another. An empty video grid says why it is empty: no folder is
+ticked and no album asked for (with a button to the folders in Settings),
+lookups are under way, paused or still to come, the video library cannot be
+opened, or every track was looked up and no video could be found.
+
 A track whose file is in the music library no more — the base directory
 was moved away from it, or the file deleted — is not forgotten: it is kept
 as absent, out of every count and never looked up. When the file is in the
