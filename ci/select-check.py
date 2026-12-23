@@ -55,6 +55,18 @@ def check(name, got, wanted):
         failed.append(name)
 
 
+# A real click in the middle of a card or queue row, with the keys held, once
+# it has come to rest (cards and panels slide into place).
+def mouse(what, row, keys=""):
+    where = "card %s %d" % (what, row)
+    before, at = None, player(where)
+    deadline = time.time() + 5
+    while at != before and time.time() < deadline:
+        time.sleep(0.2)
+        before, at = at, player(where)
+    player("click %s %s" % (at, keys))
+
+
 # The letters of the albums picked, in the order they were picked.
 def albums():
     return "".join(key[-1] for key in json.loads(player("selection"))["albums"])
@@ -69,6 +81,11 @@ def album(letter, keys):
 
 # Bugs caught: 0, False positives: 0
 def check_albums():
+    mouse("album", 1, "shift")
+    mouse("album", 0, "shift")
+    check("albums: two clicks with Shift held", albums(), "AB")
+    player("clear-selection")
+
     check("albums: Shift+click with nothing picked picks the one", album("C", "shift"), "C")
     check("albums: the next Shift+click picks from there", album("E", "shift"), "CDE")
     check("albums: another one replaces that range, backwards too", album("A", "shift"), "ABC")
@@ -80,8 +97,9 @@ def check_albums():
     check("albums: Ctrl+Shift+click adds the range", album("E", "ctrl+shift"), "ADE")
     check("albums: Shift+click leaves the range alone, from the last Ctrl+click", album("C", "shift"), "CD")
 
-    player("clear-selection")
-    check("albums: Escape lets the start of the range go too", album("B", "shift"), "B")
+    player("key Escape")
+    check("albums: Escape lets them go", albums(), "")
+    check("albums: and the start of the range with them", album("B", "shift"), "B")
     check("albums: Ctrl+click on the only one picked lets it go", album("B", "ctrl"), "")
     check("albums: and a range does not start from it", album("D", "shift"), "D")
 
@@ -128,6 +146,10 @@ def check_queue():
         player("select-queue %d %s" % (row - 1, keys))
         return queue_picks()
 
+    mouse("queue", 1, "shift")
+    mouse("queue", 2, "shift")
+    check("queue: two clicks with Shift held", queue_picks(), [2, 3])
+    player("clear-selection")
     check("queue: Shift+click with nothing picked picks the one", click(3, "shift"), [3])
     check("queue: the next one picks from there", click(4, "shift"), [3, 4])
     check("queue: another one replaces that range, backwards too", click(2, "shift"), [2, 3])
@@ -140,12 +162,12 @@ def check_queue():
     check("queue: and plays that track", s["index"], 2)
 
     # Another album in the queue: the range has no start there.
-    click(3, "ctrl")
     album("B", "plain")
-    s = player.wait(lambda s: s["queueLength"] == 1)
-    check("queue: another album's", s["queueLength"], 1)
-    player("select-queue 0 shift")
-    check("queue: Shift+click there picks the one", queue_picks(), ["Album B's"])
+    check("queue: the track of album B", player.state()["queueLength"], 1)
+    check("queue: Ctrl+click picks it", click(1, "ctrl"), ["Album B's"])
+    album("A", "plain")
+    check("queue: album A again", player.state()["queueLength"], 4)
+    check("queue: Shift+click there picks the one", click(3, "shift"), [3])
     player("clear-selection")
     player("stop")
 
@@ -167,6 +189,7 @@ def check_videos():
         titles = json.loads(player("order"))
         return player("select-video %d %s" % (titles.index(title), keys))
 
+    loads = player.state()["loads"]
     for title in ("Song 1", "Song 3", "Song 5"):
         click(title, "ctrl")
     videos.update(zip(json.loads(player("selection"))["videos"], (1, 3, 5)))
@@ -175,6 +198,15 @@ def check_videos():
     click("Song 1", "shift")
     click("Song 5", "shift")
     check("videos: a range leaves out the orphan and the one under review", video_picks(), [1, 3, 5])
+    player("video-menu 0")
+    player.wait(lambda s: s["videoMenu"])
+    player("video-menu-pick")
+    deadline = time.time() + 10
+    while not (tags := json.loads(player("tag-state")))["opened"] and time.time() < deadline:
+        time.sleep(0.05)
+    check("videos: Edit tags on one of them is for all of them", (tags["opened"], tags["files"], tags["subject"]), (True, 3, "3 songs"))
+    player("tag-cancel")
+    player.wait(lambda s: not s["tagEditor"])
     click("Song 2", "shift")
     check("videos: as does a range that ends on the orphan", video_picks(), [1])
     player("clear-selection")
@@ -191,6 +223,8 @@ def check_videos():
     click("Song 3", "shift")
     check("videos: sorted anew between the clicks, the range is of the order on show", video_picks(), [3, 5])
     player("sort-direction asc")
+    s = player.state()
+    check("videos: nothing has played", (s["loads"], s["playing"]), (loads, None))
 
     player("section review")
     check("videos: the one that waits for review", json.loads(player("order")), ["Song 4"])
@@ -198,14 +232,27 @@ def check_videos():
     check("videos: Shift+click there changes nothing", video_picks(), [3, 5])
     click("Song 4", "ctrl+shift")
     check("videos: nor does Ctrl+Shift+click", video_picks(), [3, 5])
+    check("videos: nor plays it", player.state()["loads"], loads)
     player("section library")
-    check("videos: nothing plays", player.state()["playing"], None)
 
-    # Videos play on in the queue across the mode switch: no tracks to pick.
     click("Song 1", "plain")
     check("videos: a plain click lets them go", video_picks(), [])
     s = player.wait(lambda s: s["playing"] == "Song 1")
     check("videos: and plays", (s["playing"], s["queueKind"]), ("Song 1", "video"))
+
+    # The player lies over the card of the video that plays.
+    player("back")
+    s = player.wait(lambda s: s["expand"] == 0 and s["anchor"] and not s["loading"], 20)
+    click("Song 3", "ctrl")
+    mouse("video", 0, "shift")
+    check("videos: Shift+click on the one that plays picks up to it", (video_picks(), player.state()["view"]), ([1, 3], "grid"))
+    mouse("video", 0, "ctrl")
+    check("videos: Ctrl+click lets it go again", (video_picks(), player.state()["view"]), ([3], "grid"))
+    mouse("video", 0)
+    check("videos: and a plain click brings the player back", player.state()["view"], "player")
+    player("back")
+
+    # Videos play on in the queue across the mode switch: no tracks to pick.
     player("mode music")
     check("queue: Shift+click on a video picks nothing", player("select-queue 2 shift"), "0")
     check("queue: and does not play it", player.state()["playing"], "Song 1")

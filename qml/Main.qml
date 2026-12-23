@@ -795,6 +795,7 @@ ApplicationWindow {
             // The grid occupies the same rectangle, so its coordinates carry over.
             anchorRect: grid.currentThumbRect
             anchorAvailable: grid.currentThumbAvailable && grid.visible && grid.enabled
+            picked: player.current !== null && player.current.kind !== "track" && grid.isSelected(player.current.videoId)
             onExpandRequested: window.showPlayer()
             onCloseRequested: player.stop()
             onReviewApproved: window.approveVideo(player.current.videoId)
@@ -875,6 +876,11 @@ ApplicationWindow {
         grid.clearSelection()
         albumGrid.clearSelection()
         nowPlaying.clearSelection()
+    }
+    // Another library is opened: its videos and tracks go by the same numbers.
+    Connections {
+        target: App.videos
+        function onModelReset() { window.clearSelections() }
     }
     readonly property bool anySelection: grid.selected.length > 0 || albumGrid.selected.length > 0 || nowPlaying.selected.length > 0
     ChannelDialog {
@@ -1113,6 +1119,15 @@ ApplicationWindow {
             const keys = arg.split(" ")[1] || "ctrl"
             list.click(parseInt(arg), (keys.includes("ctrl") ? Qt.ControlModifier : 0) | (keys.includes("shift") ? Qt.ShiftModifier : 0))
             return "" + list.selected.length
+        }
+        case "card": { // card album|video|queue <row>: where the middle of its picture (of the row) is in the window, for click
+            const at = arg.split(" ")
+            const list = at[0] === "album" ? albumGrid.view : at[0] === "video" ? grid.view : nowPlaying.queueView
+            const card = list.itemAtIndex(parseInt(at[1]))
+            if (!card) return "not on show"
+            const what = card.thumbnail || card
+            const p = what.mapToItem(null, what.width / 2, what.height / 2)
+            return Math.round(p.x) + " " + Math.round(p.y)
         }
         case "clear-selection": window.clearSelections(); return "ok"
         case "selection": return JSON.stringify({ albums: albumGrid.selected.map(a => a.key), videos: grid.selected, queue: nowPlaying.selected })

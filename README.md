@@ -861,7 +861,7 @@ the words is tried against what the judge once saw.
 | Ctrl+, | Settings |
 | F12 | Frame rate counter |
 | Ctrl+click | Pick albums, videos or queue tracks for a batch edit of their tags (right-click → Edit tags) |
-| Shift+click | Pick every one from the last one picked to the one clicked; with Ctrl as well, add them to those picked already |
+| Shift+click | Pick every one from the last Ctrl+click (or the first Shift+click) to the one clicked; with Ctrl as well, add them to those picked already |
 
 ## Options
 

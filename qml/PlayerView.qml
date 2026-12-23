@@ -48,6 +48,7 @@ Item {
     // far away or filtered out; the video is then hidden (audio continues).
     property rect anchorRect
     property bool anchorAvailable: false
+    property bool picked: false      // the video's card is picked for a batch edit of tags
     readonly property rect fallbackRect: Qt.rect(width * 0.04, height * 0.04, width * 0.92, height * 0.92)
     readonly property rect restRect: anchorAvailable ? anchorRect : fallbackRect
 
@@ -539,6 +540,19 @@ Item {
             }
         }
 
+        // The card's tick, which the video covers.
+        Item {
+            visible: root.collapsed
+            anchors.left: parent.left
+            anchors.top: parent.top
+            anchors.margins: 8 / box.k
+            width: 24
+            height: 24
+            transformOrigin: Item.TopLeft
+            scale: 1 / box.k
+            PickTick { shown: root.picked }
+        }
+
         MouseArea {
             id: boxMouse
             anchors.fill: parent
@@ -551,6 +565,11 @@ Item {
             cursorShape: root.collapsed ? Qt.PointingHandCursor
                        : root.cursorIdle ? Qt.BlankCursor : Qt.ArrowCursor
             onPositionChanged: (mouse) => root.pointerMoved(mapToItem(root, mouse.x, mouse.y))
+            // Over its thumbnail, a click that picks is the card's underneath.
+            onPressed: (mouse) => {
+                if (root.collapsed && (mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)))
+                    mouse.accepted = false
+            }
             onClicked: {
                 if (root.collapsed)
                     root.expandRequested()

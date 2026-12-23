@@ -47,6 +47,8 @@ QtObject {
         anchor = items.length > 0 ? key : null
     }
     function pickRange(row, add) {
+        if (row < 0) // a card on its way out of the list
+            return
         const anchorRow = anchor === null ? -1 : rowOf(anchor)
         const from = anchorRow < 0 ? row : anchorRow
         const range = []

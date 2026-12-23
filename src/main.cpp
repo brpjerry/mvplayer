@@ -208,8 +208,9 @@ int main(int argc, char **argv)
                     return flat.save(file) ? QStringLiteral("ok") : QStringLiteral("failed");
                 }
                 // pointer <x> <y>: the pointer is moved there, in the
-                // window's own coordinates; click <x> <y>: and the left
-                // button pressed and released; dblclick <x> <y>: twice, as
+                // window's own coordinates; click <x> <y> [ctrl|shift|
+                // ctrl+shift]: and the left button pressed and released,
+                // with those keys held; dblclick <x> <y>: twice, as
                 // a double click arrives. What hovering brings up cannot
                 // be tried otherwise without a pointer of the desk's.
                 const bool click = line.startsWith(QLatin1String("click "));
@@ -218,12 +219,15 @@ int main(int argc, char **argv)
                 if (click || rclick || dblclick || line.startsWith(QLatin1String("pointer "))) {
                     auto *window = qobject_cast<QQuickWindow *>(root);
                     const QStringList at = line.section(QLatin1Char(' '), 1).split(QLatin1Char(' '), Qt::SkipEmptyParts);
-                    if (!window || at.size() != 2)
+                    if (!window || at.size() < 2 || at.size() > (click ? 3 : 2))
                         return QStringLiteral("failed");
+                    const QStringList keys = at.value(2).split(QLatin1Char('+'));
+                    const Qt::KeyboardModifiers mods = (keys.contains(QLatin1String("ctrl")) ? Qt::ControlModifier : Qt::NoModifier)
+                        | (keys.contains(QLatin1String("shift")) ? Qt::ShiftModifier : Qt::NoModifier);
                     const QPointF local(at[0].toDouble(), at[1].toDouble());
                     const QPointF global = window->mapToGlobal(local);
                     const auto send = [&](QEvent::Type type, Qt::MouseButton button, Qt::MouseButtons held) {
-                        QMouseEvent e(type, local, local, global, button, held, Qt::NoModifier);
+                        QMouseEvent e(type, local, local, global, button, held, mods);
                         QCoreApplication::sendEvent(window, &e);
                     };
                     send(QEvent::MouseMove, Qt::NoButton, Qt::NoButton);

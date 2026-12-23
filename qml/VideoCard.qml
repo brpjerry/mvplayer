@@ -95,25 +95,11 @@ Item {
             visible: opacity > 0
             Behavior on opacity { NumberAnimation { duration: Theme.normal } }
         }
-        Rectangle {
+        PickTick {
             anchors.left: thumbItem.left
             anchors.top: thumbItem.top
             anchors.margins: 8
-            width: 24
-            height: 24
-            radius: 12
-            color: Theme.accent
-            opacity: root.selected ? 1 : 0
-            scale: root.selected ? 1 : 0.6
-            visible: opacity > 0
-            Behavior on opacity { NumberAnimation { duration: Theme.fast } }
-            Behavior on scale { NumberAnimation { duration: Theme.normal; easing.type: Easing.OutBack } }
-            Icon {
-                anchors.centerIn: parent
-                path: Icons.check
-                size: 16
-                color: Theme.accentInk
-            }
+            shown: root.selected
         }
 
         // Play affordance
