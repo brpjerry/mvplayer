@@ -443,12 +443,13 @@ music folders has it too) or `unjudged`.
 
 When the importer's pick is not the one you want, Replace… in the
 music-file popup (beside Re-import) puts another upload in its place. The
-dialog searches as an import does and listens to the results, but asks
-nothing about whose channel they are on: up to three uploads that are the
-track by ear are offered with their channel and how much of the waveform
-is the same. You can also paste a YouTube link or id. An upload that does
-not sound like the track asks "Are you sure?" first; taken all the same,
-it keeps its own audio. The chosen upload is downloaded and built like any
+dialog searches as an import does and listens to the best eight results,
+those with the song's title in theirs first, but asks nothing about whose
+channel they are on: up to three uploads that are the track by ear are
+offered with their channel and how much of the waveform is the same. You
+can also paste a YouTube link or id. An upload that does not sound like
+the track asks "Are you sure?" first; taken all the same, it keeps its own
+audio. The chosen upload is downloaded and built like any
 import (your track's audio goes in where it is the same recording), it
 counts as accepted, the old video goes, and the track is no longer a
 candidate of any video under review. Headless: there is no equivalent. The import log records a

@@ -50,6 +50,11 @@ bool namesArtist(const TrackInfo &track, const QString &videoTitle, const QStrin
 // apart.
 bool namesTitle(const TrackInfo &track, const QString &videoTitle);
 
+// Whether the track's title is anywhere in an upload's title: what a whole
+// title scores for (rank), and what Replace… listens to first (J1). Looser
+// than namesTitle: brackets count, and so does a part of a longer word.
+bool hasTitle(const TrackInfo &track, const QString &videoTitle);
+
 // Whether a channel is the artist's own: the artist's name and nothing else
 // but "official", "channel" and the like. "Artist Latino" and "We love
 // Artist" are somebody else's.

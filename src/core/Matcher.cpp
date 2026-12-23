@@ -383,6 +383,11 @@ bool Matcher::namesTitle(const TrackInfo &track, const QString &videoTitle)
     return title.trimmed().size() >= 2 && tokens(named).contains(title);
 }
 
+bool Matcher::hasTitle(const TrackInfo &track, const QString &videoTitle)
+{
+    const QString title = tokens(track.title).trimmed();
+    return !title.isEmpty() && tokens(videoTitle).contains(title);
+}
 
 bool Matcher::namesArtist(const TrackInfo &track, const QString &videoTitle, const QString &channel)
 {
@@ -424,10 +429,9 @@ void Matcher::rank(const TrackInfo &track, QVector<YtCandidate> &candidates,
     // artist goes by there. It serves as another name of the artist for
     // this lookup — the tag may be romanised and the channel not.
     TrackInfo known = track;
-    const QString bareTitle = titleTok.trimmed();
     for (const YtCandidate &c : std::as_const(candidates)) {
         const QString ch = c.channel.trimmed();
-        if (ch.endsWith(QStringLiteral("- Topic")) && !bareTitle.isEmpty() && tokens(c.title).contains(bareTitle)) {
+        if (ch.endsWith(QStringLiteral("- Topic")) && hasTitle(track, c.title)) {
             const QString alias = ch.left(ch.size() - 7).trimmed();
             if (!alias.isEmpty() && !Matcher::artistNames(known).contains(alias))
                 known.artist += QStringLiteral("; ") + alias;
@@ -476,10 +480,10 @@ void Matcher::rank(const TrackInfo &track, QVector<YtCandidate> &candidates,
             continue;
 
         // Title
-        if (!bareTitle.isEmpty() && ct.contains(bareTitle)) {
+        if (hasTitle(track, c.title)) {
             c.score += 40;
         } else {
-            const QStringList words = bareTitle.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+            const QStringList words = titleTok.split(QLatin1Char(' '), Qt::SkipEmptyParts);
             int hit = 0;
             for (const QString &w : words)
                 hit += hasWord(ct, w) ? 1 : 0;
