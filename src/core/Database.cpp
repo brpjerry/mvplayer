@@ -1029,6 +1029,14 @@ std::optional<VideoInfo> Database::videoByYtId(const QString &ytId)
     return std::nullopt;
 }
 
+bool Database::lacksVideo(const QString &ytId)
+{
+    QSqlQuery q(conn());
+    q.prepare(QStringLiteral("SELECT count(*) FROM videos WHERE yt_id = ?"));
+    q.addBindValue(ytId);
+    return run(q) && q.next() && q.value(0).toInt() == 0;
+}
+
 qint64 Database::insertVideo(const VideoInfo &v)
 {
     QSqlQuery q(conn());
@@ -1095,13 +1103,13 @@ void Database::updateVideoTags(const VideoInfo &v)
     run(q);
 }
 
-void Database::updateVideoMedia(const VideoInfo &v)
+void Database::updateVideoStreams(const VideoInfo &v, bool verdictToo)
 {
     QSqlQuery q(conn());
     q.prepare(QStringLiteral(
         "UPDATE videos SET duration = ?, width = ?, height = ?, fps = ?, vcodec = ?, audio_source = ?,"
-        " audio_detail = ?, yt_abr = ?, review = ?, review_start = ?, review_end = ?, yt_stream = ?, vouched = ?, spans = ?"
-        " WHERE id = ?"));
+        " audio_detail = ?, yt_abr = ?, review_start = ?, review_end = ?, yt_stream = ?, spans = ?%1"
+        " WHERE id = ?").arg(verdictToo ? QStringLiteral(", review = ?, vouched = ?") : QString()));
     q.addBindValue(v.duration);
     q.addBindValue(v.width);
     q.addBindValue(v.height);
@@ -1110,13 +1118,15 @@ void Database::updateVideoMedia(const VideoInfo &v)
     q.addBindValue(v.audioSource);
     q.addBindValue(v.audioDetail);
     q.addBindValue(v.ytAbr > 0 ? QVariant(v.ytAbr) : QVariant());
-    q.addBindValue(v.review);
     q.addBindValue(v.reviewStart);
     q.addBindValue(v.reviewEnd);
     q.addBindValue(v.ytStream);
-    // (A video that waits for a verdict has none yet.)
-    q.addBindValue(v.vouched && !v.review);
     q.addBindValue(v.spans.isEmpty() ? QVariant() : QVariant(audioSpansText(v.spans)));
+    if (verdictToo) {
+        q.addBindValue(v.review);
+        // (A video that waits for a verdict has none yet.)
+        q.addBindValue(v.vouched && !v.review);
+    }
     q.addBindValue(v.id);
     run(q);
 }

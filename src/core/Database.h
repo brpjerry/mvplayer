@@ -161,10 +161,15 @@ public:
     QVector<VideoInfo> allVideos();
     std::optional<VideoInfo> video(qint64 id);
     std::optional<VideoInfo> videoByYtId(const QString &ytId);
+    // Whether the library has no video of this upload: what is found of it on
+    // disk can go. False as well when the database cannot tell.
+    bool lacksVideo(const QString &ytId);
     qint64 insertVideo(const VideoInfo &v);
     void updateVideoTags(const VideoInfo &v);
-    // After a video's file was rebuilt from better streams.
-    void updateVideoMedia(const VideoInfo &v);
+    // After a video's file was rebuilt: what is in it. updateVideoMedia
+    // writes the verdict on it (review, vouched) as well.
+    void updateVideoStreams(const VideoInfo &v, bool verdictToo = false);
+    void updateVideoMedia(const VideoInfo &v) { updateVideoStreams(v, true); }
     // What is known of the upload's channel: its id, subscribers, verified mark.
     void updateVideoChannel(const VideoInfo &v);
     // The videos the library has from a channel, by the channel's id.

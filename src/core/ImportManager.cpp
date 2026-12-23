@@ -74,12 +74,14 @@ QString mismatchReason(const AudioAlign::Result &r)
     return QStringLiteral("only part of the track is in this video: fingerprints match %1 s of %2 s").arg(qRound(m)).arg(qRound(r.trackSec));
 }
 
-// A video leaves the library with what is kept beside it.
+// A video leaves the library with what is kept beside it. (The subtitles
+// after the video: any that are put there meanwhile are seen, see
+// subtitleVideos.)
 void removeVideoFiles(const VideoInfo &v)
 {
+    QFile::remove(v.path);
     for (const QString &sub : Subtitles::sidecars(v.path))
         QFile::remove(sub);
-    QFile::remove(v.path);
     if (!v.thumb.isEmpty())
         QFile::remove(v.thumb);
 }
@@ -828,6 +830,21 @@ bool ImportManager::keepYoutubeAudio(const VideoInfo &video, const TrackInfo &tr
     return true;
 }
 
+void ImportManager::clearAway(const VideoInfo &v)
+{
+    removeVideoFiles(v);
+    removeEmptyFolderOf(v);
+}
+
+void ImportManager::removeEmptyFolderOf(const VideoInfo &v)
+{
+    // An artist folder left empty goes too; never the MV folder itself.
+    const QString root = QDir(settings().mvDir).absolutePath();
+    const QString dir = QFileInfo(v.path).absolutePath();
+    if (dir != root && dir.startsWith(root + QLatin1Char('/')))
+        QDir().rmdir(dir);
+}
+
 void ImportManager::discardVideo(const VideoInfo &v)
 {
     m_db->removeVideo(v.id);
@@ -839,12 +856,7 @@ void ImportManager::discardVideo(const VideoInfo &v)
         if (!v.thumb.isEmpty())
             setAside(v.thumb, false);
     }
-    removeVideoFiles(v);
-    // An artist folder left empty goes too; never the MV folder itself.
-    const QString root = QDir(settings().mvDir).absolutePath();
-    const QString dir = QFileInfo(v.path).absolutePath();
-    if (dir != root && dir.startsWith(root + QLatin1Char('/')))
-        QDir().rmdir(dir);
+    clearAway(v);
     emit videoRemoved(v.id);
 }
 
@@ -1727,12 +1739,7 @@ void ImportManager::removeUntracked(const VideoInfo &v)
 {
     m_db->removeAbsentTracksOf(v.id);
     m_db->removeVideo(v.id);
-    removeVideoFiles(v);
-    // An artist folder left empty goes too; never the MV folder itself.
-    const QString root = QDir(settings().mvDir).absolutePath();
-    const QString dir = QFileInfo(v.path).absolutePath();
-    if (dir != root && dir.startsWith(root + QLatin1Char('/')))
-        QDir().rmdir(dir);
+    clearAway(v);
     emit videoRemoved(v.id);
 }
 
@@ -1909,21 +1916,30 @@ void ImportManager::fetchSubtitles()
 
 void ImportManager::subtitleVideos(const ImportSettings &cfg)
 {
-    QVector<VideoInfo> videos;
+    // (By their uploads: this takes a while, and each is read again when its
+    // turn comes. A number in the database can be another video's by then.)
+    QStringList videos;
     for (const VideoInfo &v : m_db->allVideos()) {
         const bool lacks = std::any_of(cfg.subtitleLangs.begin(), cfg.subtitleLangs.end(),
                                        [&v](const QString &l) { return !Subtitles::hasSidecar(v.path, l); });
         if (lacks && QFile::exists(v.path))
-            videos << v;
+            videos << v.ytId;
     }
     m_upgradeTotal = int(videos.size());
     YtDlp yt(qEnvironmentVariable("MVPLAYER_YTDLP", toolPath(QStringLiteral("yt-dlp"))), cfg.ytdlpArgs, cfg.cookiesFile, &m_cancel, cfg.accountOnBotCheck);
     yt.setCacheDir(cacheDir(cfg.mvDir));
     const QString workDir = QDir(dataDir(cfg.mvDir)).filePath(QStringLiteral("tmp/subtitles"));
     int withSubs = 0, failed = 0;
-    for (const VideoInfo &v : std::as_const(videos)) {
+    for (const QString &ytId : std::as_const(videos)) {
         if (m_cancel || m_blocked)
             break;
+        const std::optional<VideoInfo> now = m_db->videoByYtId(ytId);
+        if (!now || !QFile::exists(now->path)) {
+            --m_upgradeTotal; // deleted since
+            emit activityChanged();
+            continue;
+        }
+        const VideoInfo &v = *now;
         JobStatus st;
         st.upgrade = true;
         st.trackId = -v.id;
@@ -1933,7 +1949,18 @@ void ImportManager::subtitleVideos(const ImportSettings &cfg)
         emit jobChanged(st);
 
         QString error;
-        const int got = fetchSubtitlesFor(yt, v.ytId, v.path, cfg.subtitleLangs, workDir, &error);
+        int got = fetchSubtitlesFor(yt, v.ytId, v.path, cfg.subtitleLangs, workDir, &error);
+        // Deleted while they were fetched: none are left beside a file that
+        // is gone. (Only those: the video is for whoever deletes it, and may
+        // be on its way to where a verdict can be taken back from.)
+        const bool gone = m_db->lacksVideo(v.ytId);
+        if (gone && !QFile::exists(v.path)) {
+            for (const QString &sub : Subtitles::sidecars(v.path))
+                QFile::remove(sub);
+            removeEmptyFolderOf(v);
+        }
+        if (gone)
+            got = qMin(got, 0);
         if (m_cancel)
             break;
         if (got < 0)
@@ -1944,7 +1971,8 @@ void ImportManager::subtitleVideos(const ImportSettings &cfg)
         failed += got < 0;
         st.finished = true;
         st.outcome = got > 0 ? QStringLiteral("done") : got < 0 ? QStringLiteral("failed") : QStringLiteral("skipped");
-        st.stage = got > 0 ? QStringLiteral("Subtitles added") : got < 0 ? QStringLiteral("Failed") : QStringLiteral("No subtitles");
+        st.stage = got > 0 ? QStringLiteral("Subtitles added") : got < 0 ? QStringLiteral("Failed")
+            : gone ? QStringLiteral("No longer in the library") : QStringLiteral("No subtitles");
         st.detail = got < 0 ? error : QString();
         if (got != 0)
             qInfo().noquote() << QStringLiteral("[subtitles] %1 — %2: %3%4").arg(st.artist, st.title, st.stage, got < 0 ? QStringLiteral(" (") + error + QLatin1Char(')') : QString());
@@ -1956,7 +1984,7 @@ void ImportManager::subtitleVideos(const ImportSettings &cfg)
     }
     QDir(workDir).removeRecursively();
     if (!m_cancel) {
-        qInfo("[subtitles] checked %d of %d videos: %d with subtitles, %d failed%s", m_upgradeDone.load(), int(videos.size()),
+        qInfo("[subtitles] checked %d of %d videos: %d with subtitles, %d failed%s", m_upgradeDone.load(), m_upgradeTotal.load(),
               withSubs, failed, m_blocked ? "; stopped because YouTube is limiting requests" : "");
     }
 }
@@ -1964,13 +1992,24 @@ void ImportManager::subtitleVideos(const ImportSettings &cfg)
 void ImportManager::upgradeVideos(const ImportSettings &cfg)
 {
     // One video at a time: this is a courtesy pass, not worth YouTube's ire.
-    const QVector<VideoInfo> videos = m_db->allVideos();
+    // On a large library it takes hours, in which videos are deleted, judged
+    // and taken back: each is read when its turn comes.
+    QStringList videos;
+    for (const VideoInfo &v : m_db->allVideos())
+        videos << v.ytId;
     m_upgradeTotal = int(videos.size());
     int rebuilt = 0, failed = 0;
     bool expired = false;
-    for (const VideoInfo &v : videos) {
+    for (const QString &ytId : std::as_const(videos)) {
         if (m_cancel || m_blocked || expired)
             break;
+        const std::optional<VideoInfo> now = m_db->videoByYtId(ytId);
+        if (!now) {
+            --m_upgradeTotal;
+            emit activityChanged();
+            continue;
+        }
+        const VideoInfo &v = *now;
         JobStatus st;
         st.upgrade = true;
         st.trackId = -v.id; // imports use track ids; these never collide with them
@@ -1992,10 +2031,13 @@ void ImportManager::upgradeVideos(const ImportSettings &cfg)
         st.finished = true;
         st.outcome = outcome;
         st.detail = detail;
+        // (Skipped for what it has, which starts with its height, or for a reason.)
+        const bool best = outcome == QLatin1String("skipped") && !detail.isEmpty() && detail.at(0).isDigit();
         st.stage = outcome == QLatin1String("done") ? QStringLiteral("Upgraded")
-            : outcome == QLatin1String("failed") ? QStringLiteral("Failed") : QStringLiteral("Already the best available");
+            : outcome == QLatin1String("failed") ? QStringLiteral("Failed")
+            : best ? QStringLiteral("Already the best available") : QStringLiteral("Skipped");
         // "Already the best" with nothing to say about it is not worth a line each.
-        if (outcome != QLatin1String("skipped") || detail.isEmpty() || !detail.at(0).isDigit())
+        if (!best)
             qInfo().noquote() << QStringLiteral("[quality] %1 — %2: %3 (%4)").arg(st.artist, st.title, st.stage, detail);
         emit jobChanged(st);
         ++m_upgradeDone;
@@ -2006,15 +2048,15 @@ void ImportManager::upgradeVideos(const ImportSettings &cfg)
     if (!m_cancel) {
         const char *stopped = expired ? "; stopped because the account's cookies have expired"
             : m_blocked ? "; stopped because YouTube is limiting requests" : "";
-        qInfo("[quality] checked %d of %d videos: %d upgraded, %d failed%s", m_upgradeDone.load(), int(videos.size()),
+        qInfo("[quality] checked %d of %d videos: %d upgraded, %d failed%s", m_upgradeDone.load(), m_upgradeTotal.load(),
               rebuilt, failed, stopped);
         appendLog({{QStringLiteral("event"), QStringLiteral("quality-check")}, {QStringLiteral("checked"), m_upgradeDone.load()},
-                   {QStringLiteral("videos"), int(videos.size())}, {QStringLiteral("upgraded"), rebuilt}, {QStringLiteral("failed"), failed},
+                   {QStringLiteral("videos"), m_upgradeTotal.load()}, {QStringLiteral("upgraded"), rebuilt}, {QStringLiteral("failed"), failed},
                    {QStringLiteral("stopped"), QString::fromLatin1(stopped).mid(2)}});
     }
 }
 
-QString ImportManager::upgradeVideo(const VideoInfo &video, const ImportSettings &cfg, QString *detail)
+QString ImportManager::upgradeVideo(const VideoInfo &was, const ImportSettings &cfg, QString *detail)
 {
     // Anonymous downloads top out around 130 kbit/s.
     constexpr double kOrdinaryKbps = 160;
@@ -2022,19 +2064,19 @@ QString ImportManager::upgradeVideo(const VideoInfo &video, const ImportSettings
         *detail = why;
         return QStringLiteral("failed");
     };
-    if (!QFile::exists(video.path)) {
-        *detail = QStringLiteral("file is missing");
+    const auto skip = [&](const QString &why) {
+        *detail = why;
         return QStringLiteral("skipped");
-    }
-
-    if (video.review) {
-        *detail = QStringLiteral("waits for your review");
-        return QStringLiteral("skipped");
-    }
-    const double have = video.ytAbr > 0 ? video.ytAbr : kOrdinaryKbps;
+    };
+    const QString kDeleted = QStringLiteral("no longer in the library"), kInReview = QStringLiteral("waits for your review");
+    if (!QFile::exists(was.path))
+        return skip(QStringLiteral("file is missing"));
+    if (was.review)
+        return skip(kInReview);
+    const double have = was.ytAbr > 0 ? was.ytAbr : kOrdinaryKbps;
     if (have >= 200) {
         // Already built from Premium audio: not worth a request.
-        *detail = QStringLiteral("%1p, audio %2 kbit/s").arg(video.height).arg(qRound(have));
+        *detail = QStringLiteral("%1p, audio %2 kbit/s").arg(was.height).arg(qRound(have));
         return QStringLiteral("skipped");
     }
 
@@ -2042,7 +2084,7 @@ QString ImportManager::upgradeVideo(const VideoInfo &video, const ImportSettings
     yt.setCacheDir(cacheDir(cfg.mvDir));
     QString error;
     QJsonObject offer;
-    if (!yt.premiumInfo(video.ytId, &offer, &error)) {
+    if (!yt.premiumInfo(was.ytId, &offer, &error)) {
         if (!m_cancel && !YtDlp::cookiesExpired(error))
             noteFailure(error);
         return fail(error);
@@ -2052,15 +2094,25 @@ QString ImportManager::upgradeVideo(const VideoInfo &video, const ImportSettings
     // Only the account's audio counts: what anyone is offered is listed at
     // its nominal bitrate, above what a quiet song was measured at.
     const bool betterAudio = offered >= have * 1.3 && offered >= 200;
-    const bool betterVideo = YtDlp::bestHeight(offer) > video.height;
+    const bool betterVideo = YtDlp::bestHeight(offer) > was.height;
     if (!betterAudio && !betterVideo) {
-        *detail = QStringLiteral("%1p, audio %2 kbit/s").arg(video.height).arg(qRound(have));
+        *detail = QStringLiteral("%1p, audio %2 kbit/s").arg(was.height).arg(qRound(have));
         return QStringLiteral("skipped");
     }
 
-    if (!claimVideo(video.ytId))
+    if (!claimVideo(was.ytId))
         return fail(QStringLiteral("cancelled"));
-    const auto release = qScopeGuard([&] { releaseVideo(video.ytId); });
+    const auto release = qScopeGuard([&] { releaseVideo(was.ytId); });
+    // As it is now that nobody else works on it: a verdict taken back while
+    // YouTube was asked has put it back under review.
+    const std::optional<VideoInfo> now = m_db->videoByYtId(was.ytId);
+    if (!now || now->id != was.id)
+        return skip(kDeleted);
+    if (now->review)
+        return skip(kInReview);
+    if (now->path != was.path)
+        return skip(QStringLiteral("its file was replaced meanwhile"));
+    const VideoInfo &video = *now;
     const QString workDir = QDir(dataDir(cfg.mvDir)).filePath(QStringLiteral("tmp/upgrade-%1").arg(video.id));
     QDir(workDir).removeRecursively();
     QDir().mkpath(workDir);
@@ -2120,9 +2172,19 @@ QString ImportManager::upgradeVideo(const VideoInfo &video, const ImportSettings
         return QStringLiteral("skipped");
     }
 
+    // An untracked video can be deleted at any time, claimed or not.
+    if (m_db->lacksVideo(video.ytId))
+        return skip(kDeleted);
     QString audioDetail;
     Muxer::ReviewSpan span;
-    if (!Muxer::mux(plan, &m_cancel, &audioDetail, &error, &span))
+    const bool built = Muxer::mux(plan, &m_cancel, &audioDetail, &error, &span);
+    // Deleted while the new file was built: that file goes as well. (The row
+    // goes before the files, so one deleted after this takes them along.)
+    if (m_db->lacksVideo(video.ytId)) {
+        clearAway(video);
+        return skip(kDeleted);
+    }
+    if (!built)
         return fail(error);
 
     VideoInfo v = video;
@@ -2141,7 +2203,7 @@ QString ImportManager::upgradeVideo(const VideoInfo &video, const ImportSettings
     v.reviewStart = span.start;
     v.reviewEnd = span.end;
     v.spans = span.spans;
-    m_db->updateVideoMedia(v);
+    m_db->updateVideoStreams(v);
     QStringList gains;
     if (betterVideo)
         gains << QStringLiteral("%1p → %2p").arg(video.height).arg(v.height);
@@ -3115,11 +3177,7 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
         }
         priorFate = QStringLiteral("removed");
         m_db->removeVideo(prior->id);
-        removeVideoFiles(*prior);
-        const QString root = QDir(cfg.mvDir).absolutePath();
-        const QString dir = QFileInfo(prior->path).absolutePath();
-        if (dir != root && dir.startsWith(root + QLatin1Char('/')))
-            QDir().rmdir(dir);
+        clearAway(*prior);
         qInfo().noquote() << QStringLiteral("[import] “%1” [%2]: deleted “%3”, its video until now (%4)")
                                  .arg(track.title, track.album, prior->ytTitle, why);
         emit videoRemoved(prior->id);

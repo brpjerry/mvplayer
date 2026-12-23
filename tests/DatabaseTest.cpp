@@ -163,6 +163,15 @@ private slots:
         back->spans.clear();
         m_db->updateVideoMedia(*back);
         QVERIFY(m_db->video(id)->spans.isEmpty());
+        // What is in the file, written from an older look at the video, leaves
+        // the verdict given since alone.
+        VideoInfo judged = *back;
+        judged.vouched = true;
+        m_db->updateVideoMedia(judged);
+        back->height = 1080;
+        m_db->updateVideoStreams(*back);
+        QCOMPARE(m_db->video(id)->height, 1080);
+        QVERIFY(m_db->video(id)->vouched);
 
         // A candidate's, for its own stream of the file.
         const std::optional<TrackInfo> track = m_db->track(m_ids.value(QStringLiteral("A/Abbey/01.flac")));
