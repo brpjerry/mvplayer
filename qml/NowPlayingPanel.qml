@@ -21,19 +21,27 @@ Rectangle {
     // Edit the tags of these tracks' files (one song, or a batch).
     signal editRequested(var trackIds, string subject)
 
-    // Tracks of the queue picked with Ctrl+click, by track id: a right click
-    // on one of them edits the tags of all of them. A plain click, or
-    // Escape, lets them go.
-    property var selected: []
+    // Tracks of the queue picked with Ctrl+click or Shift+click (Picks), by
+    // track id: a right click on one of them edits the tags of all of them.
+    // A plain click, or Escape, lets them go. A video in the queue is not
+    // picked.
+    readonly property alias selected: picks.items
     readonly property bool menuOpen: rowMenu.opened
-    function isSelected(trackId) { return selected.indexOf(trackId) >= 0 }
-    function toggleSelected(index) {
-        const t = queue[index]
-        if (!t || t.kind !== "track")
-            return
-        selected = isSelected(t.trackId) ? selected.filter(id => id !== t.trackId) : selected.concat([t.trackId])
+    function isSelected(trackId) { return picks.has(trackId) }
+    function clearSelection() { picks.clear() }
+    // A left click on a row, with the modifiers held.
+    function click(index, modifiers) {
+        if (!picks.click(index, modifiers))
+            playRequested(index)
     }
-    function clearSelection() { selected = [] }
+    Picks {
+        id: picks
+        pickOf: row => {
+            const t = root.queue[row]
+            return t && t.kind === "track" ? t.trackId : null
+        }
+        rowOf: trackId => root.queue.findIndex(t => t.kind === "track" && t.trackId === trackId)
+    }
     function openMenu(index, item) {
         const t = queue[index]
         if (!t || t.kind !== "track")
@@ -295,12 +303,8 @@ Rectangle {
                     onClicked: (event) => {
                         if (event.button === Qt.RightButton)
                             root.openMenu(row.index, row)
-                        else if (event.modifiers & Qt.ControlModifier)
-                            root.toggleSelected(row.index)
-                        else {
-                            root.clearSelection()
-                            root.playRequested(row.index)
-                        }
+                        else
+                            root.click(row.index, event.modifiers)
                     }
                 }
             }

@@ -809,11 +809,12 @@ the words is tried against what the judge once saw.
   themselves (the one thing the app changes in the music library).
   One song gets every tag: title, artist, album artist, album, track and
   disc number, date, genre, composer, comment. An album, or several albums
-  or songs picked with **Ctrl+click** (a tick marks each; Escape or a plain
-  click lets them go), gets a batch edit: only the tags an album's files
-  share are offered, so no title and no track number. A field whose files
-  differ says "Mixed"; a field left as it is stays as each file has it, one
-  you change goes into every file, and one you empty is taken out of them.
+  or songs picked with **Ctrl+click** or **Shift+click** (a tick marks each;
+  Escape or a plain click lets them go), gets a batch edit: only the tags an
+  album's files share are offered, so no title and no track number. A field
+  whose files differ says "Mixed"; a field left as it is stays as each file
+  has it, one you change goes into every file, and one you empty is taken out
+  of them.
   Where the files carry a picture, a **Cover art** row shows it and
   **Replace…** puts another in its place, in every file that has one (a
   file without one is left alone, and the row is not shown when none has
@@ -862,6 +863,7 @@ the words is tried against what the judge once saw.
 | Ctrl+, | Settings |
 | F12 | Frame rate counter |
 | Ctrl+click | Pick albums, videos or queue tracks for a batch edit of their tags (right-click → Edit tags) |
+| Shift+click | Pick every one from the last Ctrl+click (or the first Shift+click) to the one clicked; with Ctrl as well, add them to those picked already |
 
 ## Options
 

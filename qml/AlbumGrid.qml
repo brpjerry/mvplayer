@@ -24,19 +24,26 @@ Item {
     readonly property alias wheel: wheel
     readonly property bool menuOpen: menu.opened
 
-    // Albums picked with Ctrl+click, each {key, albumArtist, album}: a right
-    // click on one of them edits the tags of all of them. A plain click, or
-    // Escape, lets them go.
-    property var selected: []
-    function isSelected(key) { return selected.some(a => a.key === key) }
-    function toggleSelected(row) {
-        const a = App.albums.get(row)
-        if (!a || !a.key)
-            return
-        selected = isSelected(a.key) ? selected.filter(s => s.key !== a.key)
-                                     : selected.concat([{ key: a.key, albumArtist: a.albumArtist, album: a.album }])
+    // Albums picked with Ctrl+click or Shift+click (Picks), each {key,
+    // albumArtist, album}: a right click on one of them edits the tags of
+    // all of them. A plain click, or Escape, lets them go.
+    readonly property alias selected: picks.items
+    function isSelected(key) { return picks.has(key) }
+    function clearSelection() { picks.clear() }
+    // A left click on a card, with the modifiers held.
+    function click(row, modifiers) {
+        if (!picks.click(row, modifiers))
+            activated(row)
     }
-    function clearSelection() { selected = [] }
+    Picks {
+        id: picks
+        pickOf: row => {
+            const a = App.albums.get(row)
+            return a && a.key ? { key: a.key, albumArtist: a.albumArtist, album: a.album } : null
+        }
+        keyOf: pick => pick.key
+        rowOf: key => App.albums.rowOfKey(key)
+    }
     function subjectOf(albums) {
         return albums.length === 1 ? (albums[0].album.length > 0 ? albums[0].album : "Unknown album") : albums.length + " albums"
     }
@@ -190,9 +197,8 @@ Item {
             current: key === root.currentKey
             playing: current && root.currentPlaying
             selected: root.isSelected(key)
-            onActivated: { root.clearSelection(); root.activated(index) }
+            onClicked: (modifiers) => root.click(index, modifiers)
             onMenuRequested: root.openMenu(index, card)
-            onToggleRequested: root.toggleSelected(index)
         }
 
         add: Transition {

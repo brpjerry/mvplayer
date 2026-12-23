@@ -1832,6 +1832,48 @@ echo "== binaries start"
 "$BUILD/mvplayer-import" --help >/dev/null
 QT_QPA_PLATFORM=offscreen "$BUILD/mvplayer$EXE" --help >/dev/null
 
+# The player itself, offscreen and muted, driven over its control socket:
+# picking albums, queue tracks and videos with Ctrl and Shift held (see
+# ci/select-check.py, which says what the library must hold). The videos are
+# put in the database: no lookup is needed. Not on Windows, as below.
+if [[ -z "$EXE" ]]; then
+    echo "== picking a range with Shift held"
+    mkdir -p "$WORK/lib-range" "$WORK/mvlib-range/V"
+    n=0
+    for t in "A Bea 4" "B Dov 1" "C Abe 1" "D Eli 1" "E Cal 1"; do
+        read -r album artist tracks <<< "$t"
+        for i in $(seq "$tracks"); do
+            n=$((n+1))
+            ffmpeg -v error -y -f lavfi -i "sine=f=$((200+n*30)):d=20" -metadata title="Song $n" -metadata artist="$artist" -metadata album="Album $album" -metadata track="$i" "$WORK/lib-range/$album$i.flac"
+        done
+    done
+    MVPLAYER_YTDLP="$EMPTY" MVPLAYER_NO_ACOUSTID=1 timeout 120 "$BUILD/mvplayer-import" --music-dir "$WORK/lib-range" --mv-dir "$WORK/mvlib-range" >/dev/null 2>&1
+    for i in 1 2 3 4 5; do cp "$WORK/mv.mkv" "$WORK/mvlib-range/V/$i.mkv"; done
+    python3 - "$WORK/mvlib-range/.mvplayer/library.db" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+tracks = [r[0] for r in db.execute("SELECT id FROM tracks ORDER BY path")]
+for n in range(1, 6):
+    video = db.execute("INSERT INTO videos (yt_id, path, title, artist, duration, review, added_at) VALUES (?, ?, ?, 'Bea', 60, ?, 1)",
+                       ("range%d" % n, "V/%d.mkv" % n, "Song %d" % n, n == 4)).lastrowid
+    if n == 4:
+        db.execute("INSERT INTO candidates (video_id, track_key) SELECT ?, CASE WHEN recording > 0 THEN recording ELSE -id END FROM tracks WHERE id = ?", (video, tracks[n - 1]))
+    elif n != 2:
+        db.execute("UPDATE tracks SET video_id = ?, state = 'done' WHERE id = ?", (video, tracks[n - 1]))
+db.commit()
+PY
+    MVPLAYER_YTDLP="$EMPTY" MVPLAYER_NO_ACOUSTID=1 QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+        "$BUILD/mvplayer" --music-dir "$WORK/lib-range" --mv-dir "$WORK/mvlib-range" --ipc "$WORK/range.sock" --mute > "$WORK/range.log" 2>&1 &
+    UI_PID=$!
+    if ! python3 "$(dirname "$0")/select-check.py" "$WORK/range.sock"; then
+        kill "$UI_PID" 2>/dev/null || true
+        cat "$WORK/range.log"
+        exit 1
+    fi
+    for _ in $(seq 1 100); do kill -0 "$UI_PID" 2>/dev/null || break; sleep 0.2; done # it quits itself
+    kill "$UI_PID" 2>/dev/null || true
+fi
+
 # The player itself, offscreen and muted, on an album of two 40 s songs,
 # driven over its control socket: the seek bar's scrub (see
 # ci/scrub-check.py). Drawn in software, since the runner has no GPU and
