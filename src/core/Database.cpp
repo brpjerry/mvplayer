@@ -566,10 +566,12 @@ bool Database::init(QString *error)
             while (q.next())
                 has |= q.value(1).toString() == QLatin1String("given");
         }
-        if (!has && (!q.exec(QStringLiteral("ALTER TABLE videos ADD COLUMN given INTEGER NOT NULL DEFAULT 0"))
-                     || !q.exec(QStringLiteral("UPDATE videos SET given = 1 WHERE vouched = 1 AND review = 0")))) {
+        // (Both or neither: with the column there it is not done again.)
+        if (!has && !(db.transaction() && q.exec(QStringLiteral("ALTER TABLE videos ADD COLUMN given INTEGER NOT NULL DEFAULT 0"))
+                      && q.exec(QStringLiteral("UPDATE videos SET given = 1 WHERE vouched = 1 AND review = 0")) && db.commit())) {
             if (error)
-                *error = q.lastError().text();
+                *error = q.lastError().isValid() ? q.lastError().text() : db.lastError().text();
+            db.rollback();
             return false;
         }
     }
@@ -1409,9 +1411,9 @@ void Database::clearCandidates(qint64 videoId)
 void Database::setVideoReview(qint64 videoId, bool review)
 {
     QSqlQuery q(conn());
-    q.prepare(QStringLiteral("UPDATE videos SET review = ?, given = given * ? WHERE id = ?"));
+    q.prepare(QStringLiteral("UPDATE videos SET review = ?, given = CASE WHEN ? THEN 0 ELSE given END WHERE id = ?"));
     q.addBindValue(review ? 1 : 0);
-    q.addBindValue(review ? 0 : 1);
+    q.addBindValue(review ? 1 : 0);
     q.addBindValue(videoId);
     run(q);
 }

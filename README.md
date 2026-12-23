@@ -366,8 +366,8 @@ the two waveforms over the whole of both decides: another master, another
 singer, a longer or shorter cut all count against a track. A video you gave
 to its track, with Replace… or by accepting it in review, stays with it
 unless the other is clearly the better fit: at least 10 points closer, the
-same version, at least 72% the same waveform, and as near to the upload in
-length (within 2 s). The video is not
+same version, at least 72% the same waveform, and no more than 2 s further
+from the upload in length than the track that has it. The video is not
 taken where its length rules it out for the newcomer (under half the track,
 over twice it or four minutes longer, or a cut under 90% of it). The track
 that had the video goes back to the queue, to see whether another video is

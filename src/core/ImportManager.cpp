@@ -4673,9 +4673,9 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
             checked(c, QStringLiteral("has-its-track"),
                     !unfit.isEmpty() ? QStringLiteral("already in the library as the video of “%1”, and not one for this track: %2").arg(theirTitle, unfit)
                     : stays ? QStringLiteral("already in the library as the video of “%1”, which you gave it to: this track is the closer fit to the upload, but not clearly the better one: %2% against its %3%")
-                          .arg(theirTitle).arg(100 * ar.likeness, 0, 'f', 1).arg(100 * theirFit, 0, 'f', 1)
+                          .arg(theirTitle, QString::number(100 * ar.likeness, 'f', 1), QString::number(100 * theirFit, 'f', 1))
                     : QStringLiteral("already in the library as the video of “%1”, which is the closer fit to the upload: %2% against this track's %3%")
-                          .arg(theirTitle).arg(100 * theirFit, 0, 'f', 1).arg(100 * ar.likeness, 0, 'f', 1),
+                          .arg(theirTitle, QString::number(100 * theirFit, 'f', 1), QString::number(100 * ar.likeness, 'f', 1)),
                     &ar, {{QStringLiteral("fit"), std::round(ar.likeness * 1000) / 1000},
                           {QStringLiteral("holderFit"), std::round(theirFit * 1000) / 1000}});
             reasons << (stays ? QStringLiteral("“%1” is the video you gave to “%2”") : QStringLiteral("“%1” is the video of “%2”")).arg(c.title, theirTitle);

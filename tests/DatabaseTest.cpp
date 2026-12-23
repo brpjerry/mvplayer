@@ -218,6 +218,10 @@ private slots:
             QSqlDatabase other = QSqlDatabase::addDatabase(QStringLiteral("QSQLITE"), QStringLiteral("before"));
             other.setDatabaseName(m_db->file());
             QVERIFY(other.open() && QSqlQuery(other).exec(QStringLiteral("ALTER TABLE videos DROP COLUMN given")));
+            // (The first opening fails halfway, as on a full disk; the next does it all.)
+            QVERIFY(QSqlQuery(other).exec(QStringLiteral("CREATE TRIGGER fault BEFORE UPDATE ON videos BEGIN SELECT RAISE(ABORT, 'no'); END")));
+            QVERIFY(!m_db->init(nullptr));
+            QVERIFY(QSqlQuery(other).exec(QStringLiteral("DROP TRIGGER fault")));
         }
         QSqlDatabase::removeDatabase(QStringLiteral("before"));
 
