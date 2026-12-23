@@ -445,7 +445,6 @@ Item {
 
     // Why the grid is empty. In the library section, only "notFound" says
     // that no video could be found: every track was looked up.
-    readonly property bool lookupChosen: App.musicDirs.length > 0 || App.lookupAlbums.length > 0
     readonly property string emptyKind: {
         if (searchText.trim().length > 0 || (App.videos.facetType !== "all" && App.videos.facetType !== "recent"))
             return "filter"
@@ -453,18 +452,18 @@ Item {
             return App.videos.section
         const c = App.trackCounts
         const waiting = c.pending > 0 // (one that is being looked up is among them)
-        if (c.total === undefined) // (no library is open)
-            return "unavailable"
+        if (Lookups.none === "unavailable")
+            return Lookups.none
         if (waiting && App.importPaused)
             return "paused"
-        if (App.remaining > 0 || ((App.scanning || App.scanDue) && (waiting || lookupChosen)))
+        if (App.remaining > 0 || ((App.scanning || App.scanDue) && (waiting || Lookups.chosen)))
             return "looking"
         if (App.reviewCount > 0)
             return "toReview"
         if (waiting || c.failed > 0) // (one that failed is tried again)
             return "later"
-        if (!(c.total > 0)) // (a re-import looks up tracks outside them too)
-            return lookupChosen ? "noTracks" : "unticked"
+        if (Lookups.none !== "")
+            return Lookups.none
         return c.not_found === c.total ? "notFound" : "other"
     }
     readonly property string emptyTitle: {
@@ -474,8 +473,8 @@ Item {
         case "orphans": return "No orphaned videos"
         case "looking": return "Looking for music videos…"
         case "paused": return App.statusText
-        case "unticked": return "No folder is ticked"
-        case "unavailable": return "The video library cannot be opened"
+        case "unticked":
+        case "unavailable": return Lookups.title
         }
         return "No music videos yet"
     }
@@ -486,11 +485,11 @@ Item {
         case "orphans": return "Videos whose tracks are gone from the music folders appear here."
         case "looking": return "Videos appear here as soon as each one is found, checked against your track and downloaded."
         case "paused": return "The tracks that are left are looked up after that. The import button at the top says why."
-        case "unticked": return "Music videos are looked up for the tracks in the folders you tick. Your music plays without that: switch to Music at the top."
+        case "unticked": return Lookups.text + " Your music plays without that: switch to Music at the top."
         case "toReview": return (App.reviewCount === 1 ? "A video waits" : App.reviewCount + " videos wait") + " for your verdict: the review button at the top shows " + (App.reviewCount === 1 ? "it." : "them.")
         case "later": return "Some tracks are still to be looked up. A lookup that failed is tried again later."
-        case "noTracks": return "No music files were found for the folders and albums you chose."
-        case "unavailable": return "Its folder is " + App.displayPath(App.mvDir) + ". Check that it can be written to, or choose another one in Settings → Library."
+        case "noTracks":
+        case "unavailable": return Lookups.text
         case "notFound": return "None of the tracks that were looked up has a music video that could be found."
         }
         return "There is no video to show. The import button at the top says how each of your tracks stands."

@@ -16,6 +16,7 @@ Rectangle {
     property bool canStep: false
     property bool musicMode: false    // the music library is on show: the panel switch in place of fullscreen
     property bool videoUp: false      // ...unless a track's music video plays in its place
+    property bool browsing: true      // a library is on show: beside the welcome page the panel does not come up
     readonly property bool trackPlaying: current !== null && current.kind === "track" && !videoUp
     // Held while its popup is open, so that it stays in fullscreen.
     readonly property bool hovered: hover.hovered || seek.dragging || sources.visible
@@ -53,6 +54,10 @@ Rectangle {
             sources.close()
         else if (hasMedia && !sourcesInPanel && !trackPlaying)
             sources.open()
+    }
+    // Where the switch of the panel beside the albums is in the window, for a click on it (tests).
+    function panelSwitchCenter() {
+        return panelSwitch.visible ? panelSwitch.mapToItem(null, panelSwitch.width / 2, panelSwitch.height / 2) : null
     }
     // What a video under review is playing right now; empty otherwise.
     readonly property string reviewLabel: audioSwitch.reviewing ? chipLabel.text : ""
@@ -625,10 +630,12 @@ Rectangle {
         // the playing track, hidden until asked for again. Same size, so
         // the volume bar stays where it is across a mode switch.
         IconButton {
+            id: panelSwitch
             anchors.verticalCenter: parent.verticalCenter
             visible: root.musicMode && !root.videoUp
             icon: App.musicPanel ? Icons.panelShown : Icons.panelHidden
             iconSize: 22
+            enabled: root.browsing
             tooltip: App.musicPanel ? "Hide the queue and track" : "Show the queue and track"
             onClicked: App.musicPanel = !App.musicPanel
         }

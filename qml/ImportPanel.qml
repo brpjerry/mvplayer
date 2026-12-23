@@ -28,6 +28,21 @@ Popup {
         unmatched = App.unmatchedTracks()
         list.returnToBounds()
     }
+    // How the tracks stand, in a line or two
+    readonly property string summary: {
+        if (!App.configured)
+            return "No music library selected."
+        if (Lookups.none !== "")
+            return Lookups.chosen && (App.scanning || App.scanDue) ? "Scanning your music folders…"
+                 : (Lookups.title.length > 0 ? Lookups.title + ". " : "") + Lookups.text
+        const c = App.trackCounts
+        const parts = [(c.done || 0) + " of " + c.total + " tracks have a video"]
+        if (c.pending) parts.push(c.pending + " waiting")
+        if (c.not_found) parts.push(c.not_found + " without a video")
+        if (c.skipped) parts.push(c.skipped + " skipped")
+        if (c.failed) parts.push(c.failed + " failed")
+        return parts.join(" · ")
+    }
     onAboutToShow: {
         refresh()
         list.contentY = list.originY // each opening starts at the top
@@ -138,20 +153,7 @@ Popup {
                 color: Theme.textDim
                 font.pixelSize: 12
                 lineHeight: 1.3
-                text: {
-                    const c = App.trackCounts
-                    const total = c.total || 0
-                    if (!App.configured)
-                        return "No music library selected."
-                    if (total === 0)
-                        return App.scanning ? "Scanning your music folders…" : "No tracks found in your music folders."
-                    const parts = [(c.done || 0) + " of " + total + " tracks have a video"]
-                    if (c.pending) parts.push(c.pending + " waiting")
-                    if (c.not_found) parts.push(c.not_found + " without a video")
-                    if (c.skipped) parts.push(c.skipped + " skipped")
-                    if (c.failed) parts.push(c.failed + " failed")
-                    return parts.join(" · ")
-                }
+                text: root.summary
             }
 
             // A change that could not be saved

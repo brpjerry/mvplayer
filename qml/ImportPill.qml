@@ -20,6 +20,7 @@ Item {
     readonly property real fullWidth: busy && label.length > 0 ? text.implicitWidth + 50 : 36
 
     implicitHeight: 36
+    opacity: enabled ? 1 : 0.4
     readonly property real wanted: compact ? 36 : fullWidth // where a change of its width ends
     implicitWidth: wanted
     clip: true

@@ -195,12 +195,13 @@ set(MV_QML_FILES
     qml/Picks.qml
     qml/PickTick.qml
     qml/PathDialog.qml
+    qml/Lookups.qml
 )
 foreach(f ${MV_QML_FILES})
     get_filename_component(fname ${f} NAME)
     set_source_files_properties(${f} PROPERTIES QT_RESOURCE_ALIAS ${fname})
 endforeach()
-set_source_files_properties(qml/Theme.qml qml/Icons.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+set_source_files_properties(qml/Theme.qml qml/Icons.qml qml/Lookups.qml PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
 
 # The tray icon: the app icon's shape in white, large enough for any panel (Qt hands a tray the one picture; of a multi-size .ico it took the 16 px one).
 qt_add_resources(mvplayer "mvplayer_icons" PREFIX "/mvplayer" BASE data FILES data/mvplayer-tray.png)

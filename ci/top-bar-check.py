@@ -257,6 +257,21 @@ def main():
     player("section review")
 
     # Bugs caught: 0, False positives: 0
+    # The menu opened again right after a pick takes the next one: its place
+    # is closed only to the second click of a double one.
+    resize(1280)
+    button = pick("sort")
+    rows = {t["name"]: t for t in player.bar(lambda p: p["menu"])["menu"]}
+    click(rows["sort-artist"])
+    click(rows["sort-title"])
+    check("a second click on the menu picks nothing", player.state()["sortMode"] == "artist", player.state()["sortMode"])
+    player.wait(lambda s: not s["sortMenu"])  # (until then its button closes it)
+    click(button)
+    click(rows["sort-title"])
+    check("opened again at once, it takes a pick", player.state()["sortMode"] == "title", player.state()["sortMode"])
+    player.bar(lambda p: not p["menu"])
+
+    # Bugs caught: 0, False positives: 0
     # What "Accept all" asks is carried out by Go, once that has waited: the
     # judge is sure of one of the two.
     resize(1280)

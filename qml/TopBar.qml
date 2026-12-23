@@ -14,6 +14,7 @@ Item {
     function focusSearch() {
         searchField.focusInput()
     }
+    readonly property alias menuOpen: sortMenu.visible
     // Where the button of a section (review | orphans) is in the window, for a click on it (tests).
     function sectionCenter(section) {
         const b = sections.itemAt(section === "review" ? 0 : 1)
@@ -44,6 +45,10 @@ Item {
     property bool windowButtons: WindowFrame.custom
 
     implicitHeight: 64
+
+    // A library is on show. Beside the welcome page there is nothing to sort,
+    // to search or to switch to, and the tools for that are off.
+    property bool browsing: true
 
     // The library on show: the albums in music mode, else the videos.
     readonly property bool music: App.mode === "music"
@@ -336,6 +341,7 @@ Item {
             id: modePill
             objectName: "mode"
             visible: !root.folded.others
+            enabled: root.browsing
             anchors.verticalCenter: parent.verticalCenter
         }
 
@@ -415,6 +421,9 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, wanted + root.loose)
             open: importPanel.visible
+            // (Without any music there is nothing to import, but something
+            // may still be under way, or to be told.)
+            enabled: App.configured || busy || open
             onClicked: importPanel.visible ? importPanel.close() : importPanel.open()
 
             ImportPanel {
@@ -434,6 +443,7 @@ Item {
                 objectName: modelData.section
                 anchors.verticalCenter: parent.verticalCenter
                 visible: root.sectionWanted(modelData) && !root.folded.sections && !root.folded.others
+                enabled: root.browsing
                 icon: modelData.icon
                 checked: open
                 tooltip: open ? "Back to the library" : modelData.count === 0 ? modelData.undo
@@ -476,7 +486,7 @@ Item {
             checked: sortMenu.visible
             tooltip: sortMenu.visible ? "" : more ? "More" : "Sort order"
             tooltipBelow: true
-            enabled: sortable || more
+            enabled: root.browsing && (sortable || more)
             onClicked: sortMenu.visible ? sortMenu.close() : sortMenu.open()
 
             Popup {
@@ -487,6 +497,7 @@ Item {
                 padding: 6
                 closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                 focus: true // Escape closes it only while it has the focus
+                onAboutToShow: picked.stop() // opened again at once: its rows are there to be clicked
                 transformOrigin: Popup.TopRight
                 enter: Transition {
                     ParallelAnimation {
@@ -591,7 +602,7 @@ Item {
             // Recently Added is newest first whatever the stored direction.
             readonly property bool recent: root.shownModel.facetType === "recent"
             icon: root.shownModel.sortDescending || recent ? Icons.arrowDown : Icons.arrowUp
-            enabled: sortButton.sortable
+            enabled: root.browsing && sortButton.sortable
             tooltipBelow: true
             tooltip: {
                 if (recent)
@@ -608,6 +619,7 @@ Item {
             id: searchField
             objectName: "search"
             visible: !root.folded.others || active
+            enabled: root.browsing
             anchors.verticalCenter: parent.verticalCenter
             maxWidth: minWidth + root.folded.spare
             width: Math.min(implicitWidth, wanted + root.loose - Math.max(0, pill.width - pill.wanted))
