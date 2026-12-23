@@ -124,8 +124,7 @@ try {
     $null = Say 'play-album 0'
     Within 10 { Session }
     Check 'playing again, it is' (Session) (Status)
-    $null = Say 'background off'
-    $writer.Write("close`n")
+    $null = Say 'quit'
     Check 'it quits' ($app.WaitForExit(20000) -and $app.ExitCode -eq 0) "exit code $($app.ExitCode)"
 } finally {
     if ($other -and -not $other.HasExited) { $other.Kill() }
