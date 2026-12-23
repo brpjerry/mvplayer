@@ -211,8 +211,7 @@ void SystemMediaControls::open()
                     emit session->nextRequested();
                 break;
             case SystemMediaTransportControlsButton_Previous:
-                if (session->canStep())
-                    emit session->previousRequested();
+                emit session->previousRequested();
                 break;
             default:
                 break;
@@ -282,7 +281,7 @@ void SystemMediaControls::showState()
     smtc->put_IsPauseEnabled(true);
     smtc->put_IsStopEnabled(true);
     smtc->put_IsNextEnabled(m_session->canStep());
-    smtc->put_IsPreviousEnabled(m_session->canStep());
+    smtc->put_IsPreviousEnabled(true); // (as in the player's own bar: at the least it starts over)
     smtc->put_PlaybackStatus(m_session->playing() ? MediaPlaybackStatus_Playing : MediaPlaybackStatus_Paused);
     showPosition();
 }
@@ -297,7 +296,7 @@ void SystemMediaControls::showPosition()
     const double now = m_session->position();
     if (c.position >= 0 && c.playing == m_session->playing()) {
         const double elapsed = c.since.elapsed() / 1000.0;
-        if (elapsed < 5 && std::abs(now - c.position - (c.playing ? elapsed : 0)) < 1)
+        if (c.playing ? elapsed < 5 && std::abs(now - c.position - elapsed) < 1 : now == c.position)
             return;
     }
     ComPtr<IInspectable> made;

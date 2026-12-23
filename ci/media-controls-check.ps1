@@ -62,7 +62,10 @@ try {
     function Status { $s = Session; if ($s) { "$($s.GetPlaybackInfo().PlaybackStatus)" } }
 
     Within 60 { $s = State; $s.libraryTracks -eq 2 -and -not $s.scanning }
-    Check 'idle, it is not listed' (-not (Session)) "listed: $(($manager.GetSessions() | ForEach-Object SourceAppUserModelId) -join ', ')"
+    Within 15 { Test-Path "$Work\mvlib-media\.mvplayer\covers\*.jpg" } # (an album played before its cover is made shows none)
+    # (Another player's, on a desktop in use, is not to be pressed.)
+    if (Session) { throw 'a player is listed already: this one, idle, or another' }
+    Check 'idle, it is not listed' $true "listed: $(($manager.GetSessions() | ForEach-Object SourceAppUserModelId) -join ', ')"
 
     $null = Say 'mode music'
     Within 15 { (State).albumsShown -eq 1 }
@@ -85,12 +88,18 @@ try {
     $null = Await ((Session).TryPauseAsync()) ([bool])
     Within 5 { (Status) -eq 'Paused' }
     Check 'pause' (-not (State).playingNow -and (Status) -eq 'Paused') (Status)
+    $to = (Session).GetTimelineProperties().Position.TotalSeconds + 0.6
+    $null = Await ((Session).TryChangePlaybackPositionAsync([long]($to * 10000000))) ([bool])
+    $near = { [math]::Abs((Session).GetTimelineProperties().Position.TotalSeconds - $to) -lt 0.2 }
+    Within 5 $near
+    Check 'a short seek while paused' (& $near) "to $to s, shown $((Session).GetTimelineProperties().Position)"
     $null = Await ((Session).TryPlayAsync()) ([bool])
     Within 5 { (Status) -eq 'Playing' }
     Check 'play' ((State).playingNow -and (Status) -eq 'Playing') (Status)
     $null = Await ((Session).TryChangePlaybackPositionAsync(50 * 10000000)) ([bool])
-    Within 5 { (State).position -ge 49 -and (Session).GetTimelineProperties().Position.TotalSeconds -ge 49 }
-    Check 'seek to 50 s' ((State).position -ge 49 -and (Session).GetTimelineProperties().Position.TotalSeconds -ge 49) "at $((State).position) s, shown $((Session).GetTimelineProperties().Position)"
+    $there = { foreach ($at in (State).position, (Session).GetTimelineProperties().Position.TotalSeconds) { if ($at -lt 49 -or $at -gt 60) { return $false } }; $true }
+    Within 5 $there
+    Check 'seek to 50 s' (& $there) "at $((State).position) s, shown $((Session).GetTimelineProperties().Position)"
     $null = Await ((Session).TrySkipNextAsync()) ([bool])
     Within 5 { (Shown).Title -eq 'Two' }
     Check 'next' ((State).playing -eq 'Two' -and (Shown).Title -eq 'Two') "$((State).playing), shown $((Shown).Title)"
@@ -100,9 +109,18 @@ try {
 
     $other = Start-Process notepad -PassThru
     Within 15 { [Desktop]::InFront() -notin 0, $app.Id }
+    if ((Await ($managerType::RequestAsync()) $managerType).GetCurrentSession().SourceAppUserModelId -notmatch 'mvplayer') { throw 'the media keys are for another player here' }
     foreach ($hidden in $false, $true) {
-        if ($hidden) { $null = Say 'hide'; Within 5 { -not (State).windowVisible } }
-        $where = if ($hidden) { 'with the window hidden' } else { "with $((Get-Process -Id ([Desktop]::InFront())).ProcessName) in front" }
+        if ($hidden) {
+            $null = Say 'hide'
+            Within 5 { (State).windowVisible -eq $false }
+            Check 'its window is hidden' ((State).windowVisible -eq $false) "visible: $((State).windowVisible)"
+            $where = 'with the window hidden'
+        } else {
+            $front = [Desktop]::InFront()
+            Check 'another window is in front' ($front -notin 0, $app.Id) (Get-Process -Id $front).ProcessName
+            $where = 'with another window in front'
+        }
         Within 5 { (State).playingNow }
         [Desktop]::Press(0xB3)
         Within 5 { -not (State).playingNow }
@@ -118,14 +136,16 @@ try {
         Check 'the previous key' ((State).playing -eq 'One') (State).playing
     }
 
-    $null = Say 'stop'
+    $null = Await ((Session).TryStopAsync()) ([bool])
     Within 10 { -not (Session) }
-    Check 'stopped, it is not listed' (-not (Session)) (Status)
+    Check 'stop, and it is not listed' (-not (Session) -and -not (State).playing) (Status)
     $null = Say 'play-album 0'
     Within 10 { Session }
     Check 'playing again, it is' (Session) (Status)
     $null = Say 'quit'
     Check 'it quits' ($app.WaitForExit(20000) -and $app.ExitCode -eq 0) "exit code $($app.ExitCode)"
+    Within 10 { -not (Session) }
+    Check 'and is not listed anymore' (-not (Session)) (Status)
 } finally {
     if ($other -and -not $other.HasExited) { $other.Kill() }
     if (-not $app.HasExited) { $app.Kill() }
