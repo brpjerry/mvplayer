@@ -1984,9 +1984,13 @@ private slots:
         const qint64 card = lib.giveMusicVideo(beta, QStringLiteral("card"), 392, own);
         QVERIFY(card > 0);
         const QString file = lib.db->video(card)->path, made = lib.tmp.filePath(QStringLiteral("made.mkv"));
-        QVERIFY(ffmpeg({QStringLiteral("-i"), file, QStringLiteral("-map"), QStringLiteral("0"), QStringLiteral("-c"), QStringLiteral("copy"), QStringLiteral("-metadata"), QStringLiteral("title=Alpha"),
-                        QStringLiteral("-metadata"), QStringLiteral("artist=Ann"), QStringLiteral("-metadata"), QStringLiteral("album=One"), made}));
-        QVERIFY(QFile::remove(file) && QFile::rename(made, file));
+        const auto retag = [&](const QStringList &tags) {
+            QStringList args{QStringLiteral("-i"), file, QStringLiteral("-map"), QStringLiteral("0"), QStringLiteral("-c"), QStringLiteral("copy")};
+            for (const QString &tag : tags)
+                args << QStringLiteral("-metadata") << tag;
+            return ffmpeg(args << made) && QFile::remove(file) && QFile::rename(made, file);
+        };
+        QVERIFY(retag({QStringLiteral("title=Alpha"), QStringLiteral("artist=Ann"), QStringLiteral("album=One")}));
         QVERIFY(lib.putUnderReview(card, alpha, 0) && lib.putUnderReview(card, beta, own ? 1 : 0));
         const auto accept = [&] {
             lib.importer->approveVideo(card, lib.db->tracksByPath().value(beta).id);
@@ -2003,14 +2007,28 @@ private slots:
         QVERIFY(!whole.isEmpty() && lib.putUnderReview(card, beta, own ? 1 : 0));
         QVERIFY(accept());
         QVERIFY(lib.files().value(QDir(lib.mv).relativeFilePath(file)) == whole);
+
+        // One wrong tag is enough: an album the track is not on.
+        QVERIFY(retag({QStringLiteral("album=One")}) && lib.putUnderReview(card, beta, own ? 1 : 0));
+        QVERIFY(accept());
+        QCOMPARE(probed(file, tags), QStringLiteral("Beta,Bob"));
     }
 
     // Bugs caught: 0, False positives: 0
     // A video two tracks have, from before a video had one: the closer fit
     // keeps it, and the file is tagged as that track's, whoever's it was
-    // made as and though it plays YouTube's audio before and after.
+    // made as and though it plays YouTube's audio before and after. A file
+    // that cannot be written stays as it is, and the video is settled all
+    // the same.
+    void sharedVideoIsTaggedAsItsKeeper_data()
+    {
+        QTest::addColumn<bool>("writable");
+        QTest::newRow("tagged") << true;
+        QTest::newRow("cannot be written") << false;
+    }
     void sharedVideoIsTaggedAsItsKeeper()
     {
+        QFETCH(bool, writable);
         qputenv("MVPLAYER_NO_MUSICBRAINZ", "1");
         qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
         const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_NO_MUSICBRAINZ"); qunsetenv("MVPLAYER_MIN_TRACK_SECS"); });
@@ -2031,14 +2049,16 @@ private slots:
         v.vouched = true; // (the re-import has nothing against it)
         lib.db->updateVideoMedia(v);
         const qint64 betaId = lib.db->tracksByPath().value(beta).id;
+        QVERIFY(lib.db->giveNewRecording(betaId) > 0); // (known already: the scan beside the re-import would tell it at any moment)
         lib.db->setTrackResult(betaId, QStringLiteral("done"), shared, QString());
+        QVERIFY(writable || QDir().mkpath(v.path + QStringLiteral(".part.mkv"))); // (in the way of the new file)
         QSignalSpy idle(lib.importer.get(), &ImportManager::idle);
         QCOMPARE(lib.importer->reimport({betaId}), 1);
         QVERIFY(idle.wait(60000));
 
         QVERIFY(lib.videoOf(beta) && lib.videoOf(beta)->id == shared && !lib.videoOf(alpha));
         QCOMPARE(lib.logged(QStringLiteral("shared-settled")), 1);
-        QCOMPARE(probed(v.path, QStringLiteral("format_tags=title,album")), QStringLiteral("Beta,Two"));
+        QCOMPARE(probed(v.path, QStringLiteral("format_tags=title,album")), writable ? QStringLiteral("Beta,Two") : QStringLiteral("Alpha"));
     }
 
     // Bugs caught: 0, False positives: 0

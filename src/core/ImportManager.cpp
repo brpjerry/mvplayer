@@ -1966,9 +1966,13 @@ bool ImportManager::settleShared(qint64 videoId, const ImportSettings &cfg)
         if (!putLibraryAudioIn(*v, *keeper, keeperAlign, cfg, &error))
             return false;
     } else {
-        // (Where it is YouTube's already, the tags may still be another's.)
-        if (!Muxer::keepAudio(v->path, -1, v->ytStream, *keeper, v->ytId, &m_cancel, &error))
-            return false;
+        // Where it is YouTube's already, the tags may still be another's;
+        // but tags are no reason to leave two tracks with one video.
+        if (!Muxer::keepAudio(v->path, -1, v->ytStream, *keeper, v->ytId, &m_cancel, &error)) {
+            if (m_cancel || v->audioSource == QLatin1String("library"))
+                return false;
+            qWarning().noquote() << QStringLiteral("[import] the file of “%1” could not be tagged as “%2”: %3").arg(v->ytTitle, keeper->title, error);
+        }
         v->audioSource = QStringLiteral("youtube");
         v->audioDetail = QStringLiteral("YouTube");
         v->ytStream = 0;
