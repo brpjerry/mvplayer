@@ -360,10 +360,14 @@ fits outright, and then waits for you:
 In the library there is no sharing: a track has one video and a video one
 track. When a track's search turns up a video that another track has, the
 two are laid against the upload's own audio (the file keeps it) and the one
-whose waveform is the closer fit has the video — by however little,
-whichever came first, and however it came to have it. The correlation of
+whose waveform is the closer fit has the video — by however little, and
+whichever came first. The correlation of
 the two waveforms over the whole of both decides: another master, another
-singer, a longer or shorter cut all count against a track. The video is not
+singer, a longer or shorter cut all count against a track. A video you gave
+to its track, with Replace… or by accepting it in review, stays with it
+unless the other is clearly the better fit: at least 10 points closer, the
+same version, at least 72% the same waveform, and as near to the upload in
+length (within 2 s). The video is not
 taken where its length rules it out for the newcomer (under half the track,
 over twice it or four minutes longer, or a cut under 90% of it). The track
 that had the video goes back to the queue, to see whether another video is

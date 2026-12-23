@@ -97,7 +97,7 @@ const char *kVideoCols =
     "id, yt_id, path, thumb, title, artist, album_artist, album, genre, year, track_no, duration, "
     "width, height, fps, vcodec, audio_source, audio_detail, yt_title, yt_channel, tags_json, added_at, yt_abr, "
     "review, review_start, review_end, yt_stream, yt_channel_id, yt_channel_subs, yt_channel_verified, yt_channel_handle, vouched, "
-    "yt_date, yt_description, spans";
+    "yt_date, yt_description, spans, given";
 
 // Text that was kept, though it may be empty: never the null string, which
 // stands for "not kept".
@@ -152,6 +152,7 @@ VideoInfo readVideo(const QSqlQuery &q)
         v.ytDescription = q.value(i).toString();
     ++i;
     v.spans = audioSpansFromText(q.value(i++).toString());
+    v.given = q.value(i++).toBool();
     return v;
 }
 
@@ -550,6 +551,23 @@ bool Database::init(QString *error)
                 has |= q.value(1).toString() == name;
         }
         if (!has && !q.exec(QStringLiteral("ALTER TABLE videos ADD COLUMN ") + QLatin1String(column))) {
+            if (error)
+                *error = q.lastError().text();
+            return false;
+        }
+    }
+    // And whether the user gave the video to its track (D4.8). In a library
+    // from before that was kept, every accepted video counts as given: the few
+    // the judge accepted cannot be told apart anymore.
+    {
+        QSqlQuery q(db);
+        bool has = false;
+        if (q.exec(QStringLiteral("PRAGMA table_info(videos)"))) {
+            while (q.next())
+                has |= q.value(1).toString() == QLatin1String("given");
+        }
+        if (!has && (!q.exec(QStringLiteral("ALTER TABLE videos ADD COLUMN given INTEGER NOT NULL DEFAULT 0"))
+                     || !q.exec(QStringLiteral("UPDATE videos SET given = 1 WHERE vouched = 1 AND review = 0")))) {
             if (error)
                 *error = q.lastError().text();
             return false;
@@ -1185,8 +1203,8 @@ qint64 Database::insertVideo(const VideoInfo &v)
         "INSERT INTO videos (yt_id, path, thumb, title, artist, album_artist, album, genre, year,"
         " track_no, duration, width, height, fps, vcodec, audio_source, audio_detail, yt_title,"
         " yt_channel, tags_json, added_at, yt_abr, review, review_start, review_end, yt_stream, yt_channel_id,"
-        " yt_channel_subs, yt_channel_verified, yt_channel_handle, vouched, yt_date, yt_description, spans)"
-        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
+        " yt_channel_subs, yt_channel_verified, yt_channel_handle, vouched, yt_date, yt_description, spans, given)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"));
     q.addBindValue(v.ytId);
     q.addBindValue(storedPath(v.path));
     q.addBindValue(storedPath(v.thumb));
@@ -1221,6 +1239,7 @@ qint64 Database::insertVideo(const VideoInfo &v)
     q.addBindValue(v.ytDate.isNull() ? QVariant() : QVariant(v.ytDate));
     q.addBindValue(v.ytDescription.isEmpty() ? QVariant() : QVariant(v.ytDescription));
     q.addBindValue(v.spans.isEmpty() ? QVariant() : QVariant(audioSpansText(v.spans)));
+    q.addBindValue(v.given && !v.review);
     if (!run(q))
         return 0;
     return q.lastInsertId().toLongLong();
@@ -1250,7 +1269,7 @@ void Database::updateVideoStreams(const VideoInfo &v, bool verdictToo)
     q.prepare(QStringLiteral(
         "UPDATE videos SET duration = ?, width = ?, height = ?, fps = ?, vcodec = ?, audio_source = ?,"
         " audio_detail = ?, yt_abr = ?, review_start = ?, review_end = ?, yt_stream = ?, spans = ?%1"
-        " WHERE id = ?").arg(verdictToo ? QStringLiteral(", review = ?, vouched = ?") : QString()));
+        " WHERE id = ?").arg(verdictToo ? QStringLiteral(", review = ?, vouched = ?, given = ?") : QString()));
     q.addBindValue(v.duration);
     q.addBindValue(v.width);
     q.addBindValue(v.height);
@@ -1267,6 +1286,7 @@ void Database::updateVideoStreams(const VideoInfo &v, bool verdictToo)
         q.addBindValue(v.review);
         // (A video that waits for a verdict has none yet.)
         q.addBindValue(v.vouched && !v.review);
+        q.addBindValue(v.given && !v.review);
     }
     q.addBindValue(v.id);
     run(q);
@@ -1389,8 +1409,9 @@ void Database::clearCandidates(qint64 videoId)
 void Database::setVideoReview(qint64 videoId, bool review)
 {
     QSqlQuery q(conn());
-    q.prepare(QStringLiteral("UPDATE videos SET review = ? WHERE id = ?"));
+    q.prepare(QStringLiteral("UPDATE videos SET review = ?, given = given * ? WHERE id = ?"));
     q.addBindValue(review ? 1 : 0);
+    q.addBindValue(review ? 0 : 1);
     q.addBindValue(videoId);
     run(q);
 }
@@ -2000,6 +2021,7 @@ qint64 Database::restoreVideo(const VideoInfo &v)
         q.addBindValue(v.ytDate.isNull() ? QVariant() : QVariant(v.ytDate));
         q.addBindValue(v.ytDescription.isEmpty() ? QVariant() : QVariant(v.ytDescription));
         q.addBindValue(v.spans.isEmpty() ? QVariant() : QVariant(audioSpansText(v.spans)));
+        q.addBindValue(v.given && !v.review);
     };
     QStringList sets;
     for (const QString &c : cols)

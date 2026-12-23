@@ -129,6 +129,11 @@ struct VideoInfo {
     // the artist's channel, whoever's channel it is on. Never set on a video
     // under review.
     bool vouched = false;
+    // The user gave this video to the track that has it, with Replace or by
+    // accepting it in review: another track takes it only where it is clearly
+    // the better fit (D4.8), and it is no longer given then. Never set on a
+    // video under review, nor by the judge or for an allowed channel.
+    bool given = false;
     double reviewStart = 0;
     double reviewEnd = 0;
     // Which of the file's audio streams is YouTube's, from 0: the ones before
