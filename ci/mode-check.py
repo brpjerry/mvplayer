@@ -41,7 +41,7 @@ class Player:
             time.sleep(0.05)
 
 
-KEYS = ("mode", "section", "sidebarSection", "sidebarRows", "sidebarMenu", "panel", "panelPlaying", "playing", "sourcesOpen", "sourcesFile")
+KEYS = ("mode", "section", "sidebarSection", "sidebarRows", "sidebarMenu", "panel", "panelPlaying", "playing", "paused", "sourcesOpen", "sourcesFile", "shown", "gridColumns", "contentY")
 # How many album artists each list has (ci/smoke.sh): no two alike, so that
 # the number says whose list it is.
 MUSIC = 1
@@ -52,16 +52,17 @@ def main():
     player = Player(sys.argv[1])
     failed = []
 
-    # Waits for `pred`, and says whether it came.
+    # Waits for `pred`, and says whether it came. Gives the state.
     def check(name, pred, timeout=5):
         s = player.wait(pred, timeout)
         ok = bool(pred(s))
         print(("ok    " if ok else "FAIL  ") + name, {k: s.get(k) for k in KEYS})
         if not ok:
             failed.append(name)
+        return s
 
     player("mode video")  # (the mode is remembered, and the scrub check left the other one)
-    check("the library is up", lambda s: s["reviewCount"] == 4 and s["orphanCount"] == 2 and s["albumsShown"] == 1 and not s["scanning"], 60)
+    check("the library is up", lambda s: s["reviewCount"] == 40 and s["orphanCount"] == 2 and s["albumsShown"] == 1 and not s["scanning"], 60)
 
     # Bugs caught: 0, False positives: 0
     def own_list(section):
@@ -81,8 +82,9 @@ def main():
     # with the music file of the candidate on show.
     player("section review")
     player("play 0")
-    check("a video under review plays, the panel is about it", lambda s: s["playing"] and s["panelPlaying"])
+    check("a video under review plays, the panel is about it", lambda s: s["active"] and not s["loading"] and s["position"] > 0.2 and s["panelPlaying"], 30)
     player("toggle")  # (it stays the one that plays)
+    check("and is paused", lambda s: s["paused"] and s["playing"])
     player("sources")
     check("no popup beside the panel", lambda s: s["panel"] and not s["sourcesOpen"])
     player("mode music")
@@ -90,14 +92,35 @@ def main():
     check("over the albums: the popup, with its music file",
           lambda s: s["playing"] and not s["panel"] and s["sourcesOpen"] and (s["sourcesFile"] or "").endswith("02.flac"))
     player("mode video")
-    check("and back: the panel in its place", lambda s: s["panelPlaying"] and not s["sourcesOpen"])
+    check("and back: the panel in its place", lambda s: s["panel"] and s["panelPlaying"] and not s["sourcesOpen"])
 
     # Bugs caught: 0, False positives: 0
-    # The bar's "+N" goes to another video under review: out of the albums.
+    # The bar's "+N" goes to another video under review: out of the albums,
+    # and out of a search that leaves it out.
     player("mode music")
-    check("over the albums again", lambda s: s["mode"] == "music" and s["elsewhere"] > 0)
-    player("elsewhere")
-    check("+N over the albums: the review queue", own_list("review"))
+    player("search Scrub")
+    check("the album found, no video under review", lambda s: s["mode"] == "music" and s["albumsShown"] == 1 and s["shown"] == 0)
+    there = int(player("elsewhere"))
+    check("+N over the albums: the review queue, all of it", lambda s: there > 0 and own_list("review")(s) and s["shown"] == s["reviewCount"])
+
+    # Bugs caught: 0, False positives: 0
+    # The card is in view, also far down in a window that has fewer columns
+    # since the grid was last on show.
+    last = json.loads(player("candidates %d" % player.wait(lambda s: s["panelVideo"] > 0)["panelVideo"]))[0]["elsewhere"][-1]
+    player("resize 1900 720")
+    wide = check("wide", lambda s: s["width"] == 1900 and s["gridColumns"] > 3)
+    player("mode music")
+    check("the albums, the grid gone", lambda s: s["mode"] == "music" and not s["panel"])
+    time.sleep(0.4)  # (its fade)
+    player("resize 1100 720")
+    check("narrow", lambda s: s["width"] == 1100)
+    row = int(player("reveal %d" % last))
+
+    def in_view(s):
+        top = row // s["gridColumns"] * s["cellHeight"] - (s["contentY"] - s["originY"])
+        return s["gridColumns"] < wide["gridColumns"] and -s["cellHeight"] / 2 < top < s["gridHeight"] - s["cellHeight"] / 2
+    time.sleep(0.6)  # (the grid settles)
+    check("the card asked for is in view", lambda s: row > 20 and s["mode"] == "video" and in_view(s))
     player("stop")
 
     # Bugs caught: 0, False positives: 0

@@ -1832,18 +1832,20 @@ if [[ -z "$EXE" ]]; then
     kill "$UI_PID" 2>/dev/null || true
 
     # The same album, now with videos: one of its first song, two whose
-    # tracks are gone, and four under review for its second. Each list of
-    # album artists has a length of its own (see ci/mode-check.py).
+    # tracks are gone, and a long queue under review for its second. Each
+    # list of album artists has a length of its own (see ci/mode-check.py).
     echo "== between the video and the music library"
-    for v in own gone1 gone2 rev1 rev2 rev3 rev4; do cp "$WORK/mv.mkv" "$WORK/mvlib-ui/$v.mkv"; done
+    cp "$WORK/mv.mkv" "$WORK/mvlib-ui/v.mkv"
     python3 - "$WORK/mvlib-ui/.mvplayer/library.db" <<'PY'
 import sqlite3, sys
 db = sqlite3.connect(sys.argv[1])
 first, second = (db.execute("SELECT id, recording FROM tracks WHERE title = ?", (t,)).fetchone() for t in ("First", "Second"))
-for name, artist in (("own", "Sam"), ("gone1", "Olive"), ("gone2", "Omar"), ("rev1", "Rae"), ("rev2", "Ria"), ("rev3", "Rob"), ("rev4", "Ruth")):
+videos = [("own", "Sam"), ("gone1", "Olive"), ("gone2", "Omar")]
+videos += [(f"rev{i:02d}", ("Rae", "Ria", "Rob", "Ruth")[i % 4]) for i in range(40)]
+for name, artist in videos:
     review = name.startswith("rev")
     video = db.execute("INSERT INTO videos (yt_id, yt_title, title, artist, album_artist, path, duration, review) VALUES (?, ?, ?, ?, ?, ?, 60, ?)",
-                       (name, name, name, artist, artist, name + ".mkv", review)).lastrowid
+                       (name, name, name, artist, artist, "v.mkv", review)).lastrowid
     if review:
         db.execute("INSERT INTO candidates (video_id, track_key) VALUES (?, ?)", (video, second[1] if second[1] > 0 else -second[0]))
     if name == "own":

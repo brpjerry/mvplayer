@@ -159,20 +159,25 @@ ApplicationWindow {
 
     // Another video under review that a candidate track of this one is a
     // candidate of as well: its card comes into view, from the albums too
-    // when it was asked for in the bar of a video that plays on there.
+    // when it was asked for in the bar of a video that plays on there. A
+    // grid narrowed to a tag or a search that leaves it out is widened first.
     function revealVideo(id) {
         App.mode = "video"
         if (window.view !== "grid")
             showGrid()
+        const row = grid.reveal(id)
+        if (row >= 0)
+            return row
+        topBar.searchText = ""
+        sidebar.select("all", "")
         return grid.reveal(id)
     }
 
     // A track's music video, asked for from the music library: the video
     // library comes up on its card and it plays, as a click on the card
-    // would. A grid narrowed to a tag or a search that leaves it out is
-    // widened first. Asked for the track that plays from its file, the
-    // video takes over at the same moment of the song: the track fades
-    // out, and the video opens where the song is by then, on the video's
+    // would. Asked for the track that plays from its file, the video
+    // takes over at the same moment of the song: the track fades out,
+    // and the video opens where the song is by then, on the video's
     // timeline (App.videoPosition), and fades in (PlayerView.beginLoad).
     function playVideo(id) {
         // The track it was asked from, to come back to if the video fails.
@@ -180,16 +185,10 @@ ApplicationWindow {
                    ? { queue: player.queue, index: player.index, position: window.mpv.position } : null
         const at = from && !player.videoUp && player.current.videoId === id && window.mpv.active
                  ? () => App.videoPosition(id, window.mpv.livePosition()) : null
-        // (The section first: with the mode first, the review queue left
-        // there came up for a moment, its panel with it.)
+        // (The section before the mode, which revealVideo sets: a review
+        // queue left there would wake its panel, and that asks the judge.)
         showSection("library")
-        App.mode = "video"
-        let row = revealVideo(id)
-        if (row < 0) {
-            topBar.searchText = ""
-            sidebar.select("all", "")
-            row = revealVideo(id)
-        }
+        const row = revealVideo(id)
         if (row >= 0) {
             player.playRow(row, at)
             player.fallback = from

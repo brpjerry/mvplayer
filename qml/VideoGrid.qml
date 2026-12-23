@@ -96,7 +96,12 @@ Item {
     // Brings a video's card into view, as a button that names it asks.
     function reveal(videoId) {
         const row = App.videos.rowOfVideo(videoId)
-        if (row >= 0)
+        if (row >= 0) {
+            // Asked for from the albums, the grid is not on show yet and has
+            // the width it was left with: the card's row is the one it has
+            // at the width the grid will take.
+            grid.shownWidth = grid.fitWidth
+            grid.forceLayout()
             grid.positionViewAtIndex(row, GridView.Center)
             // Kept as the rows on show even while a relayout settles (the
             // grid just shown, the panel sliding): the settle would have
@@ -104,6 +109,7 @@ Item {
             grid.settled.stop()
             grid.settling = false
             grid.rowOffset = (grid.contentY - grid.originY + grid.topMargin) / grid.cellHeight
+        }
         return row
     }
     function thumbDecodeWidth(row) {
