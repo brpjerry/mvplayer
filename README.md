@@ -275,7 +275,8 @@ mix — is not for the importer to decide. It is taken only when no candidate
 fits outright, and then waits for you:
 
 - The review icon in the top bar (next to the import one, with a count) shows
-  these videos in place of the library. They are in no other view. While
+  these videos in place of the library. They are in no other view. It stays
+  after the last one is judged, while that verdict can be taken back. While
   they are shown, the sidebar lists the tags of the videos waiting and
   narrows them as it does the library; the tag picked stays when you go
   between the two, unless the other side has nothing under it.
@@ -781,6 +782,12 @@ the words is tried against what the judge once saw.
   is not known), or by when the video was added. The arrow beside it flips
   the direction; each order starts its natural way round, names A to Z and
   dates newest first.
+- In a narrow window, with a panel open beside the grid, the top bar's tools
+  make room for each other: the search box folds to its icon until it is
+  clicked, the import's progress and the judge's buttons show as icons with
+  their words in a tooltip, and what still does not fit is in the sort
+  button's menu. What "Accept all" asks, or the search you type, can have the
+  bar to itself until it is done.
 - The sidebar lists one tag at a time. The selector above the list switches
   between album artists, artists, genres, albums and years, and the box under
   it filters the listed values. The search box at the top right searches every

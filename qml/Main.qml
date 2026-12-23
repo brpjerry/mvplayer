@@ -709,6 +709,7 @@ ApplicationWindow {
             TopBar {
                 id: topBar
                 width: parent.width
+                room: frame.gridRoom
                 playerView: window.view === "player"
                 current: player.current
                 onBackRequested: window.showGrid()
@@ -1068,6 +1069,10 @@ ApplicationWindow {
             const p = topBar.sectionCenter(arg)
             return p ? Math.round(p.x) + " " + Math.round(p.y) : "not on show"
         }
+        // top-bar: where everything in it is, in window pixels: {bar, heading, back, tools, menu} (TopBar.places);
+        // window-controls on|off: the window's own buttons in it, as on Windows
+        case "top-bar": return JSON.stringify(topBar.places())
+        case "window-controls": topBar.windowButtons = arg !== "off"; return "ok"
         case "sort": App.videos.sortMode = arg; return "ok"
         case "sort-direction": App.videos.sortDescending = arg === "desc"; return "ok" // sort-direction asc|desc
         case "order": return JSON.stringify(App.videos.snapshot().slice(0, parseInt(arg) || 20).map(v => v.title)) // order [n]: the grid's first titles

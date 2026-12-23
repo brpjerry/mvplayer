@@ -7,19 +7,27 @@ Item {
     property string text
     property string icon
     property bool primary: false
+    property bool compact: false // no room for the text: the icon alone
+    property string compactIcon: icon // which can be another one then
+    // Dimmed, and a click does nothing: as a disabled one, but the pointer
+    // is still seen over it, for a tooltip.
+    property bool waiting: false
+    readonly property bool hovered: mouse.containsMouse
+    // As wide as it is with its text on show, compact or not
+    readonly property real fullWidth: label.implicitWidth + (icon.length > 0 ? 24 : 0) + 28
 
     signal clicked()
 
-    implicitWidth: row.implicitWidth + 28
+    implicitWidth: compact ? 36 : fullWidth
     implicitHeight: 34
-    opacity: enabled ? 1 : 0.4
+    opacity: enabled ? (waiting ? 0.6 : 1) : 0.4
 
     Rectangle {
         anchors.fill: parent
         radius: Theme.radiusSmall
         color: root.primary ? (mouse.pressed ? Theme.accent : mouse.containsMouse ? Theme.accentHi : Theme.accent)
-                            : (mouse.pressed ? Theme.pressed : mouse.containsMouse ? Theme.pressed : Theme.hover)
-        scale: mouse.pressed ? 0.97 : 1
+                            : (mouse.containsMouse && !root.waiting ? Theme.pressed : Theme.hover)
+        scale: mouse.pressed && !root.waiting ? 0.97 : 1
         Behavior on color { ColorAnimation { duration: Theme.fast } }
         Behavior on scale { NumberAnimation { duration: Theme.fast; easing.type: Easing.OutCubic } }
     }
@@ -29,13 +37,15 @@ Item {
         anchors.centerIn: parent
         spacing: 8
         Icon {
-            visible: root.icon.length > 0
+            visible: path.length > 0
             anchors.verticalCenter: parent.verticalCenter
-            path: root.icon
+            path: root.compact ? root.compactIcon : root.icon
             size: 16
             color: root.primary ? Theme.accentInk : Theme.text
         }
         Text {
+            id: label
+            visible: !root.compact
             anchors.verticalCenter: parent.verticalCenter
             text: root.text
             color: root.primary ? Theme.accentInk : Theme.text
@@ -48,7 +58,7 @@ Item {
         id: mouse
         anchors.fill: parent
         hoverEnabled: true
-        cursorShape: Qt.PointingHandCursor
-        onClicked: root.clicked()
+        cursorShape: root.waiting ? Qt.ArrowCursor : Qt.PointingHandCursor
+        onClicked: if (!root.waiting) root.clicked()
     }
 }
