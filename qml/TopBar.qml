@@ -123,11 +123,19 @@ Item {
             const alone = typing ? [searchField.minWidth] : [question.implicitWidth, go.fullWidth, button]
             left = bar - sum([...alone, ...controls], 4) - (windowButtons ? 8 : 12) - edge
             out.title = heading === 0 || left < headingX + heading + 12 - edge
+            // (With counts of many digits the question takes a second line.)
+            if (left < 0 && !typing)
+                out.question = question.implicitWidth + left
         }
         // (The search box leaves the heading 150 px while it can.)
         out.spare = Math.max(0, left - (out.title ? 0 : heading > 0 ? 150 - heading : 0))
         return out
     }
+    // Room that nothing is after: what the panels still have to slide over,
+    // and what the search box leaves. As long as there is some, the import's
+    // progress and the search box take their time to get narrower; without
+    // any, they would be over what has come back beside them.
+    readonly property real loose: Math.max(0, width - room) + Math.max(0, searchField.maxWidth - searchField.wanted)
 
     // ---- The sections that wait for a verdict ------------------------------
     // Each with its count: videos that are the song but could not be confirmed
@@ -315,7 +323,7 @@ Item {
         }
         Timer { id: nothing; interval: 2500 }
         // Go or Cancel comes up where "Accept all" was: the second click of a
-        // double one is no answer.
+        // double one is no answer, so they wait for a moment.
         Timer { id: asked; interval: 500 }
 
         // Videos | Music
@@ -360,7 +368,10 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             leftPadding: 4
             rightPadding: 4
-            text: tools.judgePlan === null ? "" : "Accept " + tools.judgePlan.accept + " · reject " + tools.judgePlan.reject + "?"
+            width: root.folded.question || implicitWidth
+            wrapMode: Text.WordWrap
+            horizontalAlignment: Text.AlignRight
+            text: tools.judgePlan === null ? "" : "Accept\u00a0" + tools.judgePlan.accept + "\u00a0· reject\u00a0" + tools.judgePlan.reject + "?"
             color: Theme.text
             font.pixelSize: 12
             font.weight: Font.DemiBold
@@ -372,9 +383,8 @@ Item {
             anchors.verticalCenter: parent.verticalCenter
             primary: true
             text: "Go"
+            waiting: asked.running
             onClicked: {
-                if (asked.running)
-                    return
                 tools.judgePlan = null
                 root.acceptJudgedRequested()
             }
@@ -387,7 +397,8 @@ Item {
             compact: root.folded.labels === true
             compactIcon: Icons.close
             text: "Cancel"
-            onClicked: if (!asked.running) tools.judgePlan = null
+            waiting: asked.running
+            onClicked: tools.judgePlan = null
             Tooltip { text: cancel.text; shown: cancel.compact && cancel.hovered; below: true }
         }
 
@@ -397,6 +408,7 @@ Item {
             visible: !root.folded.others
             compact: root.folded.status === true
             anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(implicitWidth, wanted + root.loose)
             open: importPanel.visible
             onClicked: importPanel.visible ? importPanel.close() : importPanel.open()
 
@@ -478,6 +490,20 @@ Item {
                     }
                 }
                 exit: Transition { NumberAnimation { property: "opacity"; to: 0; duration: Theme.fast } }
+                // On a pick, before it changes the menu's rows or its place:
+                // see uncovered, below.
+                function cover() {
+                    const at = sortButton.mapToItem(uncovered.parent, x, y)
+                    uncovered.x = at.x
+                    uncovered.y = at.y
+                    uncovered.width = width
+                    uncovered.height = height
+                    picked.restart()
+                }
+                function done() {
+                    cover()
+                    close()
+                }
                 background: Rectangle {
                     radius: Theme.radius
                     color: Theme.raised
@@ -492,7 +518,7 @@ Item {
                         enabled: !reviewAll.waiting
                         text: reviewAll.text
                         icon: Icons.judge
-                        onPicked: { sortMenu.close(); App.askJudgeAll() }
+                        onPicked: { sortMenu.done(); App.askJudgeAll() }
                     }
                     MenuRow {
                         objectName: "accept-all"
@@ -501,7 +527,7 @@ Item {
                         text: acceptAll.text
                         icon: acceptAll.icon
                         // (With nothing to accept, the row says so.)
-                        onPicked: { tools.acceptJudged(); if (tools.judgePlan !== null) sortMenu.close() }
+                        onPicked: { sortMenu.cover(); tools.acceptJudged(); if (tools.judgePlan !== null) sortMenu.close() }
                     }
                     Repeater {
                         model: root.folded.sections ? root.sectionList : []
@@ -513,7 +539,7 @@ Item {
                             text: open ? "Back to the library" : modelData.title
                             note: open || modelData.count === 0 ? "" : modelData.count
                             icon: modelData.icon
-                            onPicked: { sortMenu.close(); root.sectionRequested(open ? "library" : modelData.section) }
+                            onPicked: { sortMenu.done(); root.sectionRequested(open ? "library" : modelData.section) }
                         }
                     }
                     MenuLine { visible: sortButton.more }
@@ -537,7 +563,7 @@ Item {
                             current: root.shownModel.sortMode === modelData.key
                             text: modelData.label
                             icon: current ? Icons.check : ""
-                            onPicked: { root.shownModel.sortMode = modelData.key; sortMenu.close() }
+                            onPicked: { sortMenu.done(); root.shownModel.sortMode = modelData.key }
                         }
                     }
                     MenuLine { visible: root.folded.direction === true }
@@ -582,6 +608,7 @@ Item {
             visible: !root.folded.others || active
             anchors.verticalCenter: parent.verticalCenter
             maxWidth: minWidth + root.folded.spare
+            width: Math.min(implicitWidth, wanted + root.loose - Math.max(0, pill.width - pill.wanted))
         }
 
         WindowControls {
@@ -590,6 +617,17 @@ Item {
             visible: root.windowButtons
             anchors.verticalCenter: parent.verticalCenter
         }
+    }
+
+    // The sort menu closes on a pick, and the cards under it have buttons too:
+    // the second click of a double one on a row is not for them.
+    MouseArea {
+        id: uncovered
+        parent: root.Overlay.overlay ? root.Overlay.overlay : root
+        z: -1 // (never over a menu)
+        acceptedButtons: Qt.AllButtons
+        visible: picked.running
+        Timer { id: picked; interval: 500 }
     }
 
     // A row of the sort menu: its text, and at its end a count and an icon.

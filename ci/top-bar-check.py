@@ -118,6 +118,18 @@ def clashes(p):
     return wrong
 
 
+# The same while everything moves to its place: what is seen of it twice in a
+# row (a place may be read before the frame it is for).
+def clashes_on_the_way(duration=0.6):
+    seen, last, until = set(), set(), time.time() + duration
+    while time.time() < until:
+        now = {w.split(" by ")[0] for w in clashes(json.loads(player("top-bar")))}
+        seen |= now & last
+        last = now
+        time.sleep(0.03)
+    return sorted(seen)
+
+
 # Everything that is wanted is in the bar, or in its menu, which is opened to
 # see; and nothing in the bar is over anything else.
 def fits(name, p, wanted):
@@ -144,10 +156,16 @@ def main():
     # on, and with room for it all, everything with its words.
     for width in range(SMALLEST, 1500, 60):
         fits("%d px" % width, resize(width), ALWAYS | JUDGE)
-    p = resize(1700)
-    fits("1700 px", p, ALWAYS | JUDGE)
-    wide = {t["name"]: t["width"] for t in p["tools"]}
-    check("1700 px: with their words", all(wide.get(t, 0) > 80 for t in ("review-all", "accept-all", "imports", "search")) and p["heading"] is not None, wide)
+    # (How much room that is hangs on the font. Without one, as in a bare
+    # container, Qt draws boxes, and those are wide.)
+    for width in range(1700, 3300, 300):
+        p = resize(width)
+        wide = {t["name"]: t["width"] for t in p["tools"]}
+        worded = all(wide.get(t, 0) > 80 for t in ("review-all", "accept-all", "imports", "search")) and p["heading"] is not None
+        if worded:
+            break
+    fits("%d px" % width, p, ALWAYS | JUDGE)
+    check("%d px: with their words" % width, worded, wide)
 
     for controls in ("off", "on"):  # (the window's own buttons in the bar, as on Windows)
         player("window-controls " + controls)
@@ -158,28 +176,38 @@ def main():
 
             # Bugs caught: 0, False positives: 0
             # What "Accept all" asks has its place too, alone if it must; and
-            # a double click there does not answer it with whatever button
-            # comes up under the pointer.
+            # a click right after the first does nothing, be it on the button
+            # that comes up in the bar or on the card that the menu uncovers.
             if "accept-all" in names(player.bar()["tools"]):
                 click(pick("accept-all"))
+                go = [t for t in json.loads(player("top-bar"))["tools"] if t["name"] == "go"]
+                click(go[0])
             else:
                 pick("sort")
-                pick("accept-all", "menu")
+                row = [t for t in player.bar(lambda p: p["menu"])["menu"] if t["name"] == "accept-all"][0]
+                x, y = [int(n) for n in player("card video 0 reject").split()]
+                x = min(max(x, row["x"] + 2), row["x"] + row["width"] - 2)
+                y = min(max(y, row["y"] + 2), row["y"] + row["height"] - 2)
+                player("click %d %d" % (x, y))
+                time.sleep(0.2)  # (the menu is gone by then)
+                player("click %d %d" % (x, y))
             p = player.bar(lambda p: "question" in names(p["tools"]) and not p["menu"])
             alone = "mode" not in names(p["tools"])
             fits(name + "the question" + (" alone" if alone else ""), p, QUESTION | also | (set() if alone else ALWAYS))
+            time.sleep(0.5)  # (its buttons wait that long)
             check(name + "nothing is carried out yet", player.state()["reviewCount"] == 2)
-            time.sleep(0.5)  # (its buttons sleep that long)
             pick("cancel")
             check(name + "back to the tools", not QUESTION & names(player.bar(lambda p: "mode" in names(p["tools"]))["tools"]))
 
             # Bugs caught: 0, False positives: 0
-            # The search box, folded to its icon or not, opens to be typed in.
+            # The search box, folded to its icon or not, opens to be typed in,
+            # and makes room at once for the tools that come back.
             pick("search")
             p = player.bar(lambda p: p["tools"][-1 - len(also)]["width"] >= 140)
             check(name + "the search box opens", p["tools"][-1 - len(also)]["width"] >= 140 and not clashes(p), *clashes(p))
             player("key Escape")
-            player.bar(lambda p: "mode" in names(p["tools"]))
+            over = clashes_on_the_way()
+            check(name + "the search box closes", "mode" in names(player.bar()["tools"]) and not over, *over)
 
             # Bugs caught: 0, False positives: 0
             # Over the player, with the Back button in the bar.
@@ -217,20 +245,27 @@ def main():
     # The last video under review is judged and the section left: the way back
     # stays, and the verdict is taken back at its end.
     resize(1280)
+    named = ""
     for left in (1, 0):
         time.sleep(0.6)  # (a card's buttons sleep for half a second after a verdict)
+        title, before = json.loads(player("order 1"))[0], named
         player("click " + player("card video 0 reject"))
-        check("judged, %d left" % left, player.wait(lambda s: s["reviewCount"] == left and s["undo"])["reviewCount"] == left)
-    named = player("undo-button text")
+        deadline = time.time() + 10
+        while True:  # (the Undo is there once the video is out of the queue)
+            s, named = player.state(), player("undo-button text")
+            if s["reviewCount"] == left and named not in (before, "not on show") or time.time() > deadline:
+                break
+            time.sleep(0.05)
+        check("judged, %d left" % left, s["reviewCount"] == left and named.startswith("Turned down") and title in named, title, named)
     pick("review")
     check("the section is left", player.wait(lambda s: s["section"] == "library")["section"] == "library")
     pick("review")
     s = player.wait(lambda s: s["section"] == "review" and s["panelWidth"] == 320)
     check("the way back is still there", s["section"] == "review" and s["shown"] == 0, s["section"], s["shown"])
-    check("and the Undo at its end", player("undo-button text") == named and named.startswith("Turned down"), player("undo-button text"))
+    check("and the Undo at its end", player("undo-button text") == named, player("undo-button text"))
     player("click " + player("undo-button"))
     s = player.wait(lambda s: s["reviewCount"] == 1)
-    check("the verdict is taken back", s["reviewCount"] == 1 and s["shown"] == 1 and not s["undo"], s["reviewCount"], s["shown"], s["undo"])
+    check("the verdict is taken back", s["reviewCount"] == 1 and json.loads(player("order 5")) == [title] and not s["undo"], s["reviewCount"], s["shown"], s["undo"])
 
     player("quit")
     print("top bar check:", "ok" if not failed else "FAILED " + ", ".join(failed))

@@ -10,7 +10,7 @@ Item {
     property bool compact: false // no room for the text: the icon alone
     property string compactIcon: icon // which can be another one then
     // Dimmed, and a click does nothing: as a disabled one, but the pointer
-    // is still seen over it, for a tooltip.
+    // is still seen over it, for a tooltip. A click counts from its press on.
     property bool waiting: false
     readonly property bool hovered: mouse.containsMouse
     // As wide as it is with its text on show, compact or not
@@ -59,6 +59,8 @@ Item {
         anchors.fill: parent
         hoverEnabled: true
         cursorShape: root.waiting ? Qt.ArrowCursor : Qt.PointingHandCursor
-        onClicked: if (!root.waiting) root.clicked()
+        property bool counts: false
+        onPressed: counts = !root.waiting
+        onClicked: if (counts && !root.waiting) root.clicked()
     }
 }

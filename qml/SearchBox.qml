@@ -22,7 +22,9 @@ Item {
         input.text = ""
     }
 
-    implicitWidth: Math.max(minWidth, Math.min(active || input.text.trim().length > 0 ? 320 : 240, maxWidth))
+    // Where a change of its width ends
+    readonly property real wanted: Math.max(minWidth, Math.min(active || input.text.trim().length > 0 ? 320 : 240, maxWidth))
+    implicitWidth: wanted
     implicitHeight: 36
 
     Behavior on implicitWidth {
