@@ -1965,7 +1965,8 @@ bool ImportManager::settleShared(qint64 videoId, const ImportSettings &cfg)
     if (own) {
         if (!putLibraryAudioIn(*v, *keeper, keeperAlign, cfg, &error))
             return false;
-    } else if (v->audioSource == QLatin1String("library")) {
+    } else {
+        // (Where it is YouTube's already, the tags may still be another's.)
         if (!Muxer::keepAudio(v->path, -1, v->ytStream, *keeper, v->ytId, &m_cancel, &error))
             return false;
         v->audioSource = QStringLiteral("youtube");

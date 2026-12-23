@@ -4,12 +4,14 @@
 
 #include <QDir>
 #include <QFile>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonDocument>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 namespace Muxer {
@@ -182,10 +184,19 @@ bool compose(const RawPcm &T, const RawPcm &M, const QVector<NativeSegment> &seg
     return true;
 }
 
-void addTag(QStringList &args, const QString &key, const QString &value)
+// The tags a video file carries as this track's; empty: it has none of that key.
+QVector<std::pair<QString, QString>> fileTags(const TrackInfo &t, const QString &ytId)
 {
-    if (!value.isEmpty())
-        args << QStringLiteral("-metadata") << key + QLatin1Char('=') + value;
+    return {
+        {QStringLiteral("title"), t.title},
+        {QStringLiteral("artist"), t.artist},
+        {QStringLiteral("album_artist"), t.albumArtist},
+        {QStringLiteral("album"), t.album},
+        {QStringLiteral("genre"), t.genre},
+        {QStringLiteral("date"), t.year > 0 ? QString::number(t.year) : QString()},
+        {QStringLiteral("track"), t.trackNo > 0 ? QString::number(t.trackNo) : QString()},
+        {QStringLiteral("comment"), QStringLiteral("https://www.youtube.com/watch?v=") + ytId},
+    };
 }
 
 void addTags(QStringList &args, const TrackInfo &t, const QString &ytId)
@@ -193,16 +204,10 @@ void addTags(QStringList &args, const TrackInfo &t, const QString &ytId)
     // These alone: a file written again may be tagged as another track's.
     // (":g": without it the streams would lose theirs too.)
     args << QStringLiteral("-map_metadata:g") << QStringLiteral("-1");
-    addTag(args, QStringLiteral("title"), t.title);
-    addTag(args, QStringLiteral("artist"), t.artist);
-    addTag(args, QStringLiteral("album_artist"), t.albumArtist);
-    addTag(args, QStringLiteral("album"), t.album);
-    addTag(args, QStringLiteral("genre"), t.genre);
-    if (t.year > 0)
-        addTag(args, QStringLiteral("date"), QString::number(t.year));
-    if (t.trackNo > 0)
-        addTag(args, QStringLiteral("track"), QString::number(t.trackNo));
-    addTag(args, QStringLiteral("comment"), QStringLiteral("https://www.youtube.com/watch?v=") + ytId);
+    for (const auto &[key, value] : fileTags(t, ytId)) {
+        if (!value.isEmpty())
+            args << QStringLiteral("-metadata") << key + QLatin1Char('=') + value;
+    }
 }
 
 // The track's audio on the video's timeline, as raw PCM in the work folder.
@@ -283,17 +288,31 @@ bool composeLibraryAudio(const Plan &plan, const std::atomic<bool> *cancel, Comp
     return true;
 }
 
-int audioStreams(const QString &file, const std::atomic<bool> *cancel)
+// How many audio streams a file has (-1: it cannot be read), and whether it
+// is tagged as this track's video.
+struct Contents {
+    int audioStreams = -1;
+    bool tagged = false;
+};
+
+Contents contentsOf(const QString &file, const TrackInfo &t, const QString &ytId, const std::atomic<bool> *cancel)
 {
     ProcOptions opts;
     opts.cancel = cancel;
     opts.timeoutMs = 60 * 1000;
-    const ProcResult streams = runProcess(QStringLiteral("ffprobe"), {
+    const ProcResult r = runProcess(QStringLiteral("ffprobe"), {
         QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-select_streams"), QStringLiteral("a"),
-        QStringLiteral("-show_entries"), QStringLiteral("stream=index"), QStringLiteral("-of"), QStringLiteral("csv=p=0"), file}, opts);
-    if (!streams.ok())
-        return -1;
-    return int(QString::fromUtf8(streams.out).split(QLatin1Char('\n'), Qt::SkipEmptyParts).size());
+        QStringLiteral("-show_entries"), QStringLiteral("stream=index:format_tags"), QStringLiteral("-of"), QStringLiteral("json"), file}, opts);
+    if (!r.ok())
+        return {};
+    const QJsonObject root = QJsonDocument::fromJson(r.out).object();
+    const QJsonObject onFile = root.value(QLatin1String("format")).toObject().value(QLatin1String("tags")).toObject();
+    QHash<QString, QString> tags;
+    for (auto it = onFile.begin(); it != onFile.end(); ++it)
+        tags.insert(it.key().toLower(), it.value().toString()); // (Matroska has them in capitals)
+    const auto wanted = fileTags(t, ytId);
+    return {int(root.value(QLatin1String("streams")).toArray().size()),
+            std::all_of(wanted.begin(), wanted.end(), [&](const auto &tag) { return tags.value(tag.first) == tag.second; })};
 }
 
 bool finishFile(const QStringList &args, const QString &partFile, const QString &outFile, const ProcOptions &opts,
@@ -408,9 +427,9 @@ bool keepAudio(const QString &file, int libraryStream, int ytStream, const Track
     ProcOptions opts;
     opts.cancel = cancel;
     opts.timeoutMs = 30 * 60 * 1000;
-    const int has = audioStreams(file, cancel);
+    const Contents has = contentsOf(file, track, ytId, cancel);
     const int wanted = libraryStream >= 0 ? 2 : 1;
-    if (has == wanted && ytStream == wanted - 1 && libraryStream <= 0)
+    if (has.audioStreams == wanted && ytStream == wanted - 1 && libraryStream <= 0 && has.tagged)
         return true;
     const QString partFile = file + QStringLiteral(".part.mkv");
     QStringList args = {QStringLiteral("-v"), QStringLiteral("error"), QStringLiteral("-nostdin"), QStringLiteral("-y"),

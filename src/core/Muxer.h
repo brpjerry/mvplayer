@@ -59,7 +59,7 @@ bool addLibraryStream(const Plan &plan, const std::atomic<bool> *cancel, QString
 // track has none in it) and YouTube's (`ytStream`), in that order, and
 // nothing else; it is tagged as `track`. Also for a video whose track has
 // changed and whose audio is YouTube's again. A file that is like that
-// already is left alone.
+// already, its tags included, is left alone.
 bool keepAudio(const QString &file, int libraryStream, int ytStream, const TrackInfo &track, const QString &ytId,
                const std::atomic<bool> *cancel, QString *error);
 
