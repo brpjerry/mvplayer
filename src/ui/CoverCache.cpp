@@ -54,7 +54,9 @@ QString CoverCache::lookup(const QString &key, const QString &trackPath, bool re
     const QFileInfo none(file + QStringLiteral(".none"));
     if (none.exists() && none.lastModified() >= changed)
         return {};
-    if (request && !m_inFlight.contains(key)) {
+    // (A file whose folder is away has no say: marked as having no cover, it
+    // would be without one when it is back.)
+    if (request && source.exists() && !m_inFlight.contains(key)) {
         m_inFlight.insert(key);
         const QString dir = m_dir;
         m_pool.start([this, dir, key, trackPath] {

@@ -635,7 +635,7 @@ Popup {
                         FlatButton {
                             text: "Rescan library"
                             icon: Icons.refresh
-                            enabled: App.configured
+                            enabled: App.configured || App.awayFolders.length > 0
                             onClicked: App.rescan()
                         }
                         FlatButton {
@@ -702,6 +702,74 @@ Popup {
                         }
                     }
 
+                    // A music folder that is missing, or empty although it had music:
+                    // a drive that is not mounted, or a folder that was removed. Only
+                    // you know which, so its tracks stay until you say it is gone.
+                    Repeater {
+                        model: App.awayFolders
+                        delegate: Item {
+                            id: away
+                            required property var modelData
+                            property bool confirming: false
+                            readonly property string whose: modelData.tracks > 0
+                                ? (modelData.tracks === 1 ? "Its track is" : "Its " + modelData.tracks.toLocaleString(Qt.locale(), "f", 0) + " tracks are") + " kept as " + (modelData.tracks === 1 ? "it is" : "they are") + ", and no"
+                                : "No"
+                            width: parent.width
+                            height: awayText.implicitHeight + 34
+                            Connections {
+                                target: root
+                                function onClosed() { away.confirming = false }
+                            }
+
+                            Column {
+                                id: awayText
+                                anchors.left: parent.left
+                                anchors.right: awayButtons.left
+                                anchors.rightMargin: 20
+                                anchors.bottom: parent.bottom
+                                anchors.bottomMargin: 6
+                                spacing: 3
+                                Text {
+                                    width: parent.width
+                                    text: (away.modelData.missing ? "Music folder not found: " : "No music in ") + App.displayPath(away.modelData.path)
+                                    color: Theme.text
+                                    font.pixelSize: 14
+                                    wrapMode: Text.WrapAtWordBoundaryOrAnywhere
+                                }
+                                Text {
+                                    width: parent.width
+                                    text: away.confirming
+                                        ? "Its tracks leave the library as deleted files do. Their videos stay, but count as untracked and can then be deleted. If the drive is only not connected, keep them."
+                                        : away.whose + " untracked video is deleted, until the folder is back. Is it gone for good, or is its drive not connected?"
+                                    color: away.confirming ? "#ff5d5d" : Theme.textDim
+                                    font.pixelSize: 12
+                                    wrapMode: Text.WordWrap
+                                }
+                            }
+                            Row {
+                                id: awayButtons
+                                anchors.right: parent.right
+                                anchors.bottom: parent.bottom
+                                anchors.bottomMargin: 10
+                                spacing: 10
+                                FlatButton {
+                                    visible: away.confirming
+                                    text: "Keep"
+                                    onClicked: away.confirming = false
+                                }
+                                FlatButton {
+                                    text: away.confirming ? "Yes, it is gone" : "It is gone…"
+                                    enabled: !App.scanning
+                                    onClicked: {
+                                        if (!away.confirming) { away.confirming = true; return }
+                                        away.confirming = false
+                                        App.takeFolderForGone(away.modelData.path)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     // Videos whose tracks are in none of the music folders any more.
                     Item {
                         id: untracked
@@ -712,6 +780,10 @@ Popup {
                         Connections {
                             target: root
                             function onClosed() { untracked.confirming = false }
+                        }
+                        Connections {
+                            target: App
+                            function onAwayFoldersChanged() { if (App.deletionBlocked.length > 0) untracked.confirming = false }
                         }
 
                         Column {
@@ -731,6 +803,7 @@ Popup {
                                 width: parent.width
                                 text: untracked.confirming
                                     ? "This deletes the files of " + App.untrackedCount + (App.untrackedCount === 1 ? " video" : " videos") + " for good."
+                                    : App.deletionBlocked.length > 0 ? App.deletionBlocked
                                     : "Their tracks are in none of your music folders any more. They stay in the library until deleted, and are taken up again if the tracks come back."
                                 color: untracked.confirming ? "#ff5d5d" : Theme.textDim
                                 font.pixelSize: 12
@@ -751,7 +824,8 @@ Popup {
                             FlatButton {
                                 text: untracked.confirming ? "Delete " + App.untrackedCount : "Delete untracked videos"
                                 // Not while folders are read or tracks looked up: the count is still moving.
-                                enabled: !App.busy
+                                // Nor while a music folder is away: its tracks may not be gone.
+                                enabled: !App.busy && App.deletionBlocked.length === 0
                                 onClicked: {
                                     if (!untracked.confirming) { untracked.confirming = true; return }
                                     untracked.confirming = false

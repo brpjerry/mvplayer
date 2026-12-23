@@ -238,7 +238,7 @@ Item {
             playing: current && root.currentPlaying
             orphanView: App.videos.section === "orphans"
             judgeOn: App.judgeMode !== "off"
-            canDelete: !App.scanning
+            canDelete: !App.scanning && App.deletionBlocked.length === 0
             selected: root.isSelected(videoId)
             onActivated: { root.clearSelection(); root.activated(index) }
             onMenuRequested: root.openMenu(index, card)

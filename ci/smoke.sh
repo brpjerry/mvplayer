@@ -29,7 +29,7 @@ TEST_LOG="$WORK/unit-tests.txt"
 TEST_LOG_ARG="$TEST_LOG"
 if [[ -n "$EXE" ]]; then TEST_LOG_ARG=$(cygpath -m "$TEST_LOG"); fi
 TEST_RESULT=0
-for t in chatgpt foldertree database albummodel covers; do
+for t in chatgpt foldertree database albummodel covers importer; do
     "$BUILD/mvplayer-$t-test$EXE" -o "$TEST_LOG_ARG,txt" || TEST_RESULT=$?
     cat "$TEST_LOG"
     if [[ "$TEST_RESULT" -ne 0 ]]; then exit "$TEST_RESULT"; fi
@@ -759,6 +759,25 @@ OUT=$(MVPLAYER_YTDLP="$EMPTY" timeout 120 "$BUILD/mvplayer-import" --music-dir "
 echo "$OUT" | grep -E "^\[scan\]"
 [[ "$OUT" == *"1 back"* && "$(tracks_low)" == "[(0, 'done', 1)]" ]]
 ! grep -q "Low" "$WORK/empty-args"
+# Bugs caught: 0, False positives: 0
+# Its drive not mounted, the folder is missing, or an empty mount point: the
+# track stays as it is, no video is deleted, and the run fails and names the
+# folder. A track that waits for a lookup goes on waiting.
+mv "$WORK/lib4" "$WORK/lib4-away"
+low_state() { python3 -c "import sqlite3, sys; db = sqlite3.connect(sys.argv[1]); db.execute(\"UPDATE tracks SET state = ? WHERE title = 'Low'\", (sys.argv[2],)); db.commit()" "$WORK/mvlib4/.mvplayer/library.db" "$1"; }
+for state in done pending; do
+    low_state $state
+    RC=0
+    OUT=$(MVPLAYER_YTDLP="$EMPTY" timeout 120 "$BUILD/mvplayer-import" --music-dir "$WORK/lib6" --music-dir "$WORK/lib4" --mv-dir "$WORK/mvlib4" --jobs 1 --delete-untracked 2>&1) || RC=$?
+    echo "$OUT" | grep -E "^error|^warning"
+    [[ $RC -eq 1 && "$OUT" == *"error: The music folder "*"/lib4 "* && "$OUT" != *" untracked videos"* ]]
+    [[ "$(tracks_low)" == "[(0, '$state', 1)]" && -f "$WORK/mvlib4/C/Low [xyz].mkv" ]]
+    mkdir -p "$WORK/lib4"
+done
+! grep -q "Low" "$WORK/empty-args"
+low_state done
+rmdir "$WORK/lib4"
+mv "$WORK/lib4-away" "$WORK/lib4"
 OUT=$(MVPLAYER_YTDLP="$EMPTY" timeout 120 "$BUILD/mvplayer-import" --music-dir "$WORK/lib6" --mv-dir "$WORK/mvlib4" --jobs 1 --delete-untracked 2>&1)
 echo "$OUT" | grep -E "^deleted|^\[library\]"
 [[ "$OUT" == *"deleted 1 untracked videos"* && "$(tracks_low)" == "[]" ]]

@@ -621,8 +621,8 @@ void ImportManager::rescan()
     const QStringList lookup = cfg.musicDirs;
     m_scanning = true;
     emit activityChanged();
-    m_scanPool.start([this, roots, lookup] {
-        const LibraryScanner::Result r = LibraryScanner::scan(roots, lookup, *m_db, &m_cancel);
+    m_scanPool.start([this, roots, lookup, gone = m_saidGone] {
+        const LibraryScanner::Result r = LibraryScanner::scan(roots, lookup, *m_db, &m_cancel, gone);
         QMetaObject::invokeMethod(this, [this, r] { onScanFinished(r); }, Qt::QueuedConnection);
     });
 }
@@ -1611,6 +1611,9 @@ bool ImportManager::settleShared(qint64 videoId, const ImportSettings &cfg)
     const QHash<qint64, TrackInfo> holders = recordings(videoId);
     if (!v || v->review || holders.size() < 2)
         return false;
+    // One whose folder is away cannot be compared, and does not lose for it.
+    if (std::any_of(holders.begin(), holders.end(), [](const TrackInfo &t) { return !QFile::exists(t.path); }))
+        return false;
 
     // Each against the upload's own audio, which the file keeps.
     std::vector<int16_t> ytPcm;
@@ -1765,8 +1768,60 @@ bool ImportManager::dropBrokenVideos(const TrackInfo &track)
     return dropped;
 }
 
-int ImportManager::deleteUntracked()
+QString ImportManager::awayReason(const QVector<LibraryScanner::AwayFolder> &away)
 {
+    if (away.isEmpty())
+        return {};
+    QStringList what;
+    for (const LibraryScanner::AwayFolder &a : away)
+        what << (a.missing ? QStringLiteral("the music folder %1 cannot be found") : QStringLiteral("the music folder %1 has no music in it")).arg(a.path);
+    QString said = what.join(QStringLiteral(", and "));
+    said[0] = said.at(0).toUpper();
+    return said + QStringLiteral(". No untracked video is deleted meanwhile: its track may only be out of reach.");
+}
+
+void ImportManager::takeForGone(const QString &dir)
+{
+    if (dir.isEmpty())
+        return;
+    const QString folder = QDir(dir).absolutePath();
+    qInfo().noquote() << QStringLiteral("[scan] %1 was said to be gone: its tracks leave the library").arg(folder);
+    appendLog({{QStringLiteral("event"), QStringLiteral("folder-gone")}, {QStringLiteral("path"), folder}});
+    if (!m_saidGone.contains(folder, pathCase))
+        m_saidGone << folder;
+    // Settled by reading the folders once more: it may be back by now.
+    rescan();
+}
+
+QString ImportManager::whyNotDelete()
+{
+    if (!m_away.isEmpty())
+        return awayReason(m_away);
+    // One that went away since the folders were read.
+    const ImportSettings cfg = settings();
+    QStringList asked = m_bare + m_saidGone;
+    QVector<LibraryScanner::AwayFolder> now;
+    for (const QString &dir : cfg.libraryDirs + cfg.musicDirs) {
+        const QString path = QDir(dir).absolutePath();
+        if (dir.isEmpty() || asked.contains(path, pathCase))
+            continue;
+        asked << path;
+        if (LibraryScanner::isBare(path))
+            now << LibraryScanner::AwayFolder{path, !QDir(path).exists(), 0};
+    }
+    if (!now.isEmpty())
+        rescan();
+    return awayReason(now);
+}
+
+int ImportManager::deleteUntracked(QString *whyNot)
+{
+    const QString why = whyNotDelete();
+    if (!why.isEmpty()) {
+        if (whyNot)
+            *whyNot = why;
+        return 0;
+    }
     // Not while tracks are being looked up or the folders are being read:
     // what is untracked is settled only once those are done.
     if (!m_started || busy())
@@ -1796,8 +1851,14 @@ void ImportManager::keepUntracked(qint64 videoId)
                {QStringLiteral("ytId"), v->ytId}, {QStringLiteral("title"), v->title}, {QStringLiteral("artist"), v->artist}});
 }
 
-bool ImportManager::deleteUntracked(qint64 videoId)
+bool ImportManager::deleteUntracked(qint64 videoId, QString *whyNot)
 {
+    const QString why = whyNotDelete();
+    if (!why.isEmpty()) {
+        if (whyNot)
+            *whyNot = why;
+        return false;
+    }
     // A scan may be about to bring its tracks back.
     if (!m_started || m_scanning)
         return false;
@@ -2727,6 +2788,23 @@ void ImportManager::onScanFinished(const LibraryScanner::Result &r)
     if (r.ok) {
         if (r.added || r.changed || r.removed || r.returned)
             qInfo("[scan] %d tracks: %d new, %d changed, %d back, %d gone", r.total, r.added, r.changed, r.returned, r.removed);
+        // A folder said to be gone that is back is one like any other.
+        m_saidGone.removeIf([&r](const QString &dir) { return r.back.contains(dir); });
+        m_bare = r.bare;
+        if (r.away != m_away) {
+            // Said once, not at every scan while the folder is away.
+            for (const LibraryScanner::AwayFolder &a : r.away) {
+                if (std::any_of(m_away.begin(), m_away.end(), [&a](const LibraryScanner::AwayFolder &b) { return a.path == b.path && a.missing == b.missing; }))
+                    continue;
+                qWarning().noquote() << QStringLiteral("[scan] the music folder %1 %2%3")
+                                            .arg(a.path, a.missing ? QStringLiteral("cannot be found") : QStringLiteral("has no music in it"),
+                                                 a.tracks > 0 ? QStringLiteral(": what the library knows of its tracks (%1) is kept as it is").arg(a.tracks) : QString());
+                appendLog({{QStringLiteral("event"), QStringLiteral("folder-away")}, {QStringLiteral("path"), a.path},
+                           {QStringLiteral("missing"), a.missing}, {QStringLiteral("tracks"), a.tracks}});
+            }
+            m_away = r.away;
+            emit awayFoldersChanged();
+        }
         // What became of each file that was not simply unchanged.
         for (const QJsonObject &e : r.events)
             appendLog(e);
@@ -2868,6 +2946,10 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
         return;
     if (m_blocked)
         return; // stays pending; picked up again when the pause ends
+    // Its folder is away, or it was deleted a moment ago: there is nothing to
+    // listen to. It stays pending until the scan finds it, or finds it gone.
+    if (!QFile::exists(maybe->path))
+        return;
     if (maybe->reimport) {
         // What a re-import settles before anything is judged. (Also done
         // when it is asked for; a lookup may get here first.) A video that

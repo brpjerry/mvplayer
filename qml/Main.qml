@@ -214,10 +214,10 @@ ApplicationWindow {
     }
 
     // A rejected video is deleted: it cannot go on playing. An orphan is
-    // not deleted while the music folders are read.
+    // not deleted while the music folders are read, or one of them is away.
     function rejectVideo(id) {
         const orphan = App.videos.section === "orphans"
-        if (orphan && App.scanning)
+        if (orphan && (App.scanning || App.deletionBlocked.length > 0))
             return
         if (player.current && player.current.videoId === id)
             player.stop()
@@ -1091,7 +1091,9 @@ ApplicationWindow {
         case "unlist-channel": App.unlistChannel(arg); return "ok"
         case "resume": App.resumeImport(); return "ok"
         case "fetch-subtitles": App.fetchSubtitles(); return "ok"
-        case "delete-untracked": return "" + App.deleteUntracked()
+        case "delete-untracked": return App.deletionBlocked || "" + App.deleteUntracked()
+        case "away-folders": return JSON.stringify(App.awayFolders) // the music folders that are missing or empty: [{path, missing, tracks}]
+        case "folder-gone": App.takeFolderForGone(arg); return "ok" // folder-gone <path>: such a folder is gone for good
         case "reimport": return "" + App.reimportVideo(parseInt(arg)) // reimport <video id>
         case "reimport-facet": { // reimport-facet <type> <value>: the section on show
             const s = arg.indexOf(" ")

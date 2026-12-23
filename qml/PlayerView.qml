@@ -609,7 +609,7 @@ Item {
         candidateTitle: wanted && root.current.review === true ? root.candidateTitle : ""
         sameTitle: wanted ? root.current.sameTitle : ({})
         orphan: wanted && root.current.review !== true
-        canDelete: !App.scanning
+        canDelete: !App.scanning && App.deletionBlocked.length === 0
         videoId: wanted ? root.current.videoId : -1
         onApproved: root.reviewApproved()
         onRejected: root.reviewRejected()

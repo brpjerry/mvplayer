@@ -23,7 +23,8 @@ Item {
     // A video already in the library with this one's title: {album, ytTitle}.
     property var sameTitle: ({})
     // An orphan's verdict: keep it, or delete it. Deleting waits while the
-    // music folders are read, which settles whether its tracks are gone.
+    // music folders are read, which settles whether its tracks are gone, and
+    // while one of them is away.
     property bool orphan: false
     property bool canDelete: true
     readonly property bool canReject: !orphan || canDelete
@@ -250,7 +251,8 @@ Item {
                           ? (root.orphan ? "Keep it: its tracks are gone, but it stays"
                              : root.candidateTitle ? "This is the video of “" + root.candidateTitle + "”" : "This is the track's video")
                           : (!root.orphan ? (root.candidates > 1 ? "The video of none of its candidates: delete it" : "Not this track's video: delete it")
-                             : root.canDelete ? "Delete it" : "Wait until the music folders have been read")
+                             : root.canDelete ? "Delete it" : App.deletionBlocked.length > 0 ? "Not while a music folder is missing or empty: see Settings → Library"
+                                : "Wait until the music folders have been read")
                     // (It would lie over the channel's button, which is where it shows.)
                     shown: verdictMouse.containsMouse && !verdict.channelShown
                 }
