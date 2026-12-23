@@ -224,8 +224,9 @@ target_link_libraries(mvplayer PRIVATE
     PkgConfig::MPV
 )
 if(WIN32)
-    target_sources(mvplayer PRIVATE src/ui/TaskbarButtons.h src/ui/TaskbarButtons.cpp)
-    target_link_libraries(mvplayer PRIVATE dwmapi ole32 uuid)
+    target_sources(mvplayer PRIVATE src/ui/TaskbarButtons.h src/ui/TaskbarButtons.cpp
+                                    src/ui/SystemMediaControls.h src/ui/SystemMediaControls.cpp)
+    target_link_libraries(mvplayer PRIVATE dwmapi ole32 uuid runtimeobject shcore shlwapi)
 endif()
 if(PULSE_FOUND)
     target_link_libraries(mvplayer PRIVATE PkgConfig::PULSE)

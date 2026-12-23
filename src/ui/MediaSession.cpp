@@ -1,6 +1,7 @@
 #include "ui/MediaSession.h"
 
 #ifdef Q_OS_WIN
+#include "ui/SystemMediaControls.h"
 #include "ui/TaskbarButtons.h"
 #endif
 
@@ -129,6 +130,7 @@ void MediaSession::attach(QWindow *window)
 {
 #ifdef Q_OS_WIN
     new TaskbarButtons(this, window); // the window's child
+    new SystemMediaControls(this, window); // likewise
 #else
     Q_UNUSED(window)
 #endif

@@ -1978,6 +1978,20 @@ echo "== binaries start"
 "$BUILD/mvplayer-import" --help >/dev/null
 QT_QPA_PLATFORM=offscreen "$BUILD/mvplayer$EXE" --help >/dev/null
 
+# Windows' own media controls and the media keys (see
+# ci/media-controls-check.ps1), with a window on the runner's desktop.
+# Bugs caught: 0, False positives: 0
+if [[ -n "$EXE" ]]; then
+    echo "== the system's media controls"
+    mkdir -p "$WORK/lib-media/P" "$WORK/mvlib-media"
+    ffmpeg -v error -y -f lavfi -i "$(song 247 29 | sed 's/d=40/d=90/')" -metadata title="One" -metadata artist=Ann -metadata album_artist=Ann -metadata album=Probes -metadata track=1 "$WORK/lib-media/P/1.flac"
+    ffmpeg -v error -y -f lavfi -i "$(song 329 41 | sed 's/d=40/d=80/')" -metadata title="Two" -metadata artist=Ann -metadata album_artist=Ann -metadata album=Probes -metadata track=2 "$WORK/lib-media/P/2.flac"
+    ffmpeg -v error -y -f lavfi -i "color=c=orange:s=640x640:d=1" -frames:v 1 "$WORK/lib-media/P/cover.jpg"
+    MVPLAYER_YTDLP="$EMPTY" MVPLAYER_NO_ACOUSTID=1 QT_QUICK_BACKEND=software timeout 300 \
+        powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$(dirname "$0")/media-controls-check.ps1")" \
+        "$(cygpath -aw "$BUILD/mvplayer$EXE")" "$(cygpath -aw "$WORK")"
+fi
+
 # The player itself, offscreen and muted, driven over its control socket:
 # picking albums, queue tracks and videos with Ctrl and Shift held (see
 # ci/select-check.py, which says what the library must hold). The videos are

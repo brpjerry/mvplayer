@@ -14,10 +14,10 @@ class QWindow;
 //
 // Linux: MPRIS on the session bus, under org.mpris.MediaPlayer2.mvplayer
 // while a video is loaded (idle, the name is left to other players, so media
-// keys reach them). Windows: previous, play/pause and next under the
+// keys reach them). Windows: the media flyout, the lock screen and the media
+// keys (SystemMediaControls), and previous, play/pause and next under the
 // window's thumbnail on the taskbar (TaskbarButtons), also while a video is
-// loaded; the media flyout and media keys would need SMTC here. Other
-// platforms need their own.
+// loaded. Other platforms need their own.
 class MediaSession : public QObject
 {
     Q_OBJECT
@@ -55,7 +55,7 @@ public:
     bool hasTrack() const { return !m_track.isEmpty(); }
     double length() const; // seconds, 0 if unknown
 
-    // The window whose taskbar button carries the controls (Windows).
+    // The window the media controls and the taskbar buttons belong to (Windows).
     void attach(QWindow *window);
 
     // The position jumped (a seek, or a video started over) rather than
