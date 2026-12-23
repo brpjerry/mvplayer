@@ -1265,7 +1265,8 @@ double AppController::videoPosition(qint64 videoId, double trackSeconds) const
     if (!v)
         return qMax(0.0, trackSeconds);
     // (Without spans kept, reviewStart is where the track's audio begins in
-    // the video, on a video that has it; 0 on one that plays YouTube's.)
+    // the video, on a video that has it; else the two are taken to start
+    // together.)
     const double at = videoTimeOfTrack(v->spans, v->reviewStart, trackSeconds);
     // Never past the video's end: that would end it on the spot.
     return v->duration > 0 ? qMin(at, qMax(0.0, v->duration - 0.5)) : at;

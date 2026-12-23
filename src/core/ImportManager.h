@@ -390,7 +390,8 @@ private:
     // Rebuilds a video's file with the track's audio as its main audio.
     // `also`: what else is written with it, as one change. Where that cannot
     // be saved, the file is as it was, and the error is kNotSaved.
-    bool keepYoutubeAudio(const VideoInfo &video, const TrackInfo &track, QString *error, const std::function<void()> &also = {});
+    bool keepYoutubeAudio(const VideoInfo &video, const TrackInfo &track, const AudioAlign::Result &align, QString *error,
+                          const std::function<void()> &also = {});
     bool putLibraryAudioIn(const VideoInfo &video, const TrackInfo &track, const AudioAlign::Result &align,
                            const ImportSettings &cfg, QString *error, bool review = false, const std::function<void()> &also = {});
     bool saveRebuilt(const VideoInfo &v, const QString &before, const std::function<void()> &also, QString *error);
