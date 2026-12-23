@@ -45,6 +45,9 @@ Rectangle {
     // while the review panel shows the same: the corner is then no button.
     property bool sourcesInPanel: false
     onSourcesInPanelChanged: if (sourcesInPanel) sources.close()
+    // Whether it is up, and the music file it shows, for the window's state report.
+    readonly property bool sourcesOpen: sources.visible
+    readonly property var sourcesFile: sources.visible && sources.file ? sources.file.path : null
     function toggleSources() {
         if (sources.visible)
             sources.close()

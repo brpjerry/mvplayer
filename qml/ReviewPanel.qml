@@ -10,7 +10,8 @@ import MvPlayer.Core
 Rectangle {
     id: root
 
-    // On show: the review queue is, and the window is not fullscreen.
+    // On show: the review queue is, in the video library, and the window is
+    // not fullscreen.
     property bool active: false
     readonly property int panelWidth: 320
     // The video that plays, if any (a video map).
