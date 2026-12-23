@@ -76,6 +76,11 @@ class AppController : public QObject
     Q_PROPERTY(FolderTreeModel *folderTree READ folderTree CONSTANT)
     Q_PROPERTY(QString mvDir READ mvDir WRITE setMvDir NOTIFY settingsChanged)
     Q_PROPERTY(bool configured READ configured NOTIFY settingsChanged)
+    // The first run's second step: a base directory was chosen where there
+    // was no library to show, and the welcome page stays, with its folders to
+    // tick, until foldersChosen (library/choosingFolders, so that a run that
+    // ends before that asks again).
+    Q_PROPERTY(bool choosingFolders READ choosingFolders NOTIFY settingsChanged)
     Q_PROPERTY(bool replaceAudio READ replaceAudio WRITE setReplaceAudio NOTIFY settingsChanged)
     Q_PROPERTY(bool allowUnofficial READ allowUnofficial WRITE setAllowUnofficial NOTIFY settingsChanged)
     Q_PROPERTY(bool skipStillImages READ skipStillImages WRITE setSkipStillImages NOTIFY settingsChanged)
@@ -319,6 +324,8 @@ public:
     QString mvDir() const { return m_cfg.mvDir; }
     void setMvDir(const QString &dir);
     bool configured() const;
+    bool choosingFolders() const { return m_choosingFolders; }
+    Q_INVOKABLE void foldersChosen();
     bool replaceAudio() const { return m_cfg.replaceAudio; }
     void setReplaceAudio(bool v);
     bool allowUnofficial() const { return m_cfg.allowUnofficial; }
@@ -555,6 +562,7 @@ private:
     std::unique_ptr<QSettings> m_settings;
     ImportSettings m_cfg;
     QString m_baseDir;
+    bool m_choosingFolders = false;
     FolderTreeModel m_folderTree;
     void applyMusicDirs(QStringList dirs);
     // Keeps the ticked folders inside the base: outside ones go, an ancestor

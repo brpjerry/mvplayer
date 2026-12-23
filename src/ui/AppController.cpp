@@ -291,6 +291,7 @@ AppController::AppController(const AppOptions &options, QObject *parent)
             m_settings->setValue(QStringLiteral("library/baseDir"), m_baseDir);
         }
         fitDirsToBase();
+        m_choosingFolders = m_settings->value(QStringLiteral("library/choosingFolders"), false).toBool();
     }
     syncLibraryDirs();
     if (!options.mvDir.isEmpty())
@@ -424,6 +425,8 @@ void AppController::openLibrary()
         refreshCounts();
     });
     connect(m_manager.get(), &ImportManager::libraryChanged, this, [this] { m_albumTimer.start(); });
+    // The base directory may have gone, or come back: the tree is read anew.
+    connect(m_manager.get(), &ImportManager::awayFoldersChanged, &m_folderTree, &FolderTreeModel::refresh);
     connect(m_manager.get(), &ImportManager::awayFoldersChanged, this, &AppController::awayFoldersChanged);
     connect(m_manager.get(), &ImportManager::awayFoldersChanged, this, &AppController::settingsChanged); // (configured)
     connect(m_manager.get(), &ImportManager::tagsWritten, this, &AppController::tagsWritten);
@@ -732,6 +735,7 @@ void AppController::saveSettings()
     if (m_options.musicDirs.isEmpty()) {
         m_settings->setValue(QStringLiteral("library/baseDir"), m_baseDir);
         m_settings->setValue(QStringLiteral("library/musicDirs"), m_cfg.musicDirs);
+        m_settings->setValue(QStringLiteral("library/choosingFolders"), m_choosingFolders);
     }
     if (m_options.mvDir.isEmpty())
         m_settings->setValue(QStringLiteral("library/mvDir"), m_cfg.mvDir);
@@ -809,14 +813,30 @@ void AppController::setBaseDir(const QString &dir)
     if (dir.isEmpty())
         return;
     const QString d = QDir(dir).absolutePath();
-    if (d.compare(m_baseDir, pathCase) == 0)
+    if (d.compare(m_baseDir, pathCase) == 0) {
+        rescan(); // chosen again: it was missing, and is there now
         return;
+    }
+    // Where there was no library to show, the welcome page goes on to its
+    // second step: the folders to tick.
+    if (!configured())
+        m_choosingFolders = true;
     m_baseDir = d;
     fitDirsToBase();
     m_folderTree.setRoot(m_baseDir);
     // The base is the music library: it is read anew whether or not the
     // ticked folders changed with it.
     applyMusicDirs(m_cfg.musicDirs);
+}
+
+// Continue, on the welcome page: with no folder ticked too (a music player).
+void AppController::foldersChosen()
+{
+    if (!m_choosingFolders)
+        return;
+    m_choosingFolders = false;
+    saveSettings();
+    emit settingsChanged();
 }
 
 void AppController::setFolderChecked(const QString &path, bool on)
@@ -1852,6 +1872,12 @@ void AppController::rescan()
 {
     if (m_manager)
         m_manager->rescan();
+    // A base directory that was missing and is back is shown at once, not
+    // when the scan is through.
+    if (m_folderTree.rowCount() == 0) {
+        m_folderTree.refresh();
+        emit settingsChanged(); // (configured)
+    }
 }
 
 void AppController::retryUnmatched()
