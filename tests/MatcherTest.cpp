@@ -53,6 +53,7 @@ private slots:
         row("雨の日", "Ann - 雨", false);
         row("東京One", "新東京One", true);
         row("비", "Ann - 비가 와", true);
+        row("ㅋㅋ", "Ann - ㅋㅋㅋ", true);
         row("ฝน", "Ann - สายฝนพรำ", true);
         // (A title of signs only has no words to find.)
         row("!!!", "Ann - !!!", false);
@@ -66,17 +67,21 @@ private slots:
 
     // Bugs caught: 0, False positives: 0
     // The score: an upload that names the song is 40 ahead of one that has the
-    // title only inside a longer word, which scores as one without it.
+    // title only inside a longer word, which scores for the words it has whole:
+    // none, or one of two.
     void scoreForTheTitle()
     {
-        const TrackInfo one = track(QStringLiteral("One"), QStringLiteral("Ann"));
-        const auto score = [&one](const QString &title) {
-            QVector<YtCandidate> list{upload(title, QStringLiteral("Somebody"))};
-            Matcher::rank(one, list);
+        const auto score = [](const QString &title, const QString &uploadTitle) {
+            QVector<YtCandidate> list{upload(uploadTitle, QStringLiteral("Somebody"))};
+            Matcher::rank(track(title, QStringLiteral("Ann")), list);
             return list.first().score;
         };
-        QCOMPARE(score(QStringLiteral("Ann - Someone")), score(QStringLiteral("Ann - Other")));
-        QCOMPARE(score(QStringLiteral("Ann - One")), score(QStringLiteral("Ann - Someone")) + 40);
+        const QString one = QStringLiteral("One"), rain = QStringLiteral("Paper Rain");
+        const double without = score(one, QStringLiteral("Ann - Other"));
+        QCOMPARE(score(one, QStringLiteral("Ann - One")), without + 40);
+        QCOMPARE(score(one, QStringLiteral("Ann - Someone")), without);
+        QCOMPARE(score(rain, QStringLiteral("Ann - Paper Rain")), without + 40);
+        QCOMPARE(score(rain, QStringLiteral("Ann - Paper Rainbow")), without + 15);
     }
 
     // Bugs caught: 0, False positives: 0

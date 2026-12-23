@@ -44,10 +44,12 @@ bool hasWord(const QString &tok, const QString &word)
     return tok.contains(QLatin1Char(' ') + word + QLatin1Char(' '));
 }
 
-// A letter of a script that is written without spaces between its words.
+// A letter of a script that is written without spaces between its words, or
+// whose words run on (Korean, whose single letters fold to below the CJK range).
 bool unspaced(QChar c)
 {
     switch (c.script()) {
+    case QChar::Script_Hangul:
     case QChar::Script_Thai:
     case QChar::Script_Lao:
     case QChar::Script_Khmer:
