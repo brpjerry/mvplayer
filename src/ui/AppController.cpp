@@ -325,6 +325,12 @@ AppController::AppController(const AppOptions &options, QObject *parent)
     connect(m_albumModel, &QAbstractItemModel::rowsRemoved, this, scheduleFacets);
     connect(m_albumModel, &QAbstractItemModel::dataChanged, this, scheduleFacets);
     connect(&m_covers, &CoverCache::coverReady, m_albumModel, &AlbumModel::setCover);
+    connect(&m_covers, &CoverCache::coverReady, this, [this](const QString &key, const QString &path) {
+        AlbumInfo a;
+        a.cover = path;
+        a.coverStamp = AlbumModel::coverStampOf(path);
+        emit albumCoverMade(key, AlbumModel::coverUrl(a));
+    });
 
     openLibrary();
 }

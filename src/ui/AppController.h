@@ -541,6 +541,9 @@ signals:
     void playModeChanged();
     void shuffleChanged();
     void lookupAlbumsChanged();
+    // An album's cover was made, or made anew: what albumTracks() gave out
+    // before has none, or the old one.
+    void albumCoverMade(const QString &albumKey, const QUrl &cover);
     void settingsChanged();
     void quittingChanged();
     void activityChanged();

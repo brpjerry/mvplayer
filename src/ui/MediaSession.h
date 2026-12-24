@@ -25,6 +25,9 @@ class MediaSession : public QObject
     Q_PROPERTY(QVariantMap track READ track WRITE setTrack NOTIFY trackChanged)
     Q_PROPERTY(bool playing READ playing WRITE setPlaying NOTIFY playingChanged)
     Q_PROPERTY(double position READ position WRITE setPosition NOTIFY positionChanged) // seconds
+    // Of the file that plays, in seconds; 0 while it is not known. A track's
+    // video plays longer, or shorter, than its map says the track does.
+    Q_PROPERTY(double duration READ duration WRITE setDuration NOTIFY durationChanged)
     Q_PROPERTY(double volume READ volume WRITE setVolume NOTIFY volumeChanged)         // 0..1
     Q_PROPERTY(bool shuffle READ shuffle WRITE setShuffle NOTIFY shuffleChanged)
     Q_PROPERTY(int repeatMode READ repeatMode WRITE setRepeatMode NOTIFY repeatModeChanged) // 0 off, 1 all, 2 one
@@ -41,6 +44,8 @@ public:
     void setPlaying(bool playing);
     double position() const { return m_position; }
     void setPosition(double seconds);
+    double duration() const { return m_duration; }
+    void setDuration(double seconds);
     double volume() const { return m_volume; }
     void setVolume(double volume);
     bool shuffle() const { return m_shuffle; }
@@ -53,7 +58,7 @@ public:
     void setFullscreen(bool fullscreen);
 
     bool hasTrack() const { return !m_track.isEmpty(); }
-    double length() const; // seconds, 0 if unknown
+    double length() const; // seconds, 0 if unknown: the duration, or what the map says until that is known
 
     // The window the media controls and the taskbar buttons belong to (Windows).
     void attach(QWindow *window);
@@ -66,6 +71,7 @@ signals:
     void trackChanged();
     void playingChanged();
     void positionChanged();
+    void durationChanged();
     void volumeChanged();
     void shuffleChanged();
     void repeatModeChanged();
@@ -95,6 +101,7 @@ private:
     QVariantMap m_track;
     bool m_playing = false;
     double m_position = 0;
+    double m_duration = 0;
     double m_volume = 1;
     bool m_shuffle = false;
     int m_repeatMode = 0;

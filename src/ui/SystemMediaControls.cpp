@@ -146,6 +146,11 @@ SystemMediaControls::SystemMediaControls(MediaSession *session, QWindow *window)
     connect(session, &MediaSession::playingChanged, this, &SystemMediaControls::showState);
     connect(session, &MediaSession::canStepChanged, this, &SystemMediaControls::showState);
     connect(session, &MediaSession::positionChanged, this, &SystemMediaControls::showPosition);
+    connect(session, &MediaSession::durationChanged, this, [this] {
+        if (m_controls)
+            m_controls->position = -1; // (told again at once: the length goes with it)
+        showPosition();
+    });
     if (window->handle())
         open();
 }

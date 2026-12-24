@@ -515,6 +515,20 @@ ApplicationWindow {
                 window.mpv.seek(0, true)
         }
 
+        // An album's cover is made in the background, and its tracks may be
+        // playing by then: they, and those queued behind them, take it.
+        function takeCover(albumKey, cover) {
+            for (const list of [queue, pendingQueue, fallback ? fallback.queue : []]) {
+                if (list.length === 0 || list[0].kind !== "track")
+                    continue // (videos, all of the grid's: they have pictures of their own)
+                for (const item of list)
+                    if (item.albumKey === albumKey)
+                        item.thumb = cover
+            }
+            if (current && current.albumKey === albumKey)
+                current = Object.assign({}, current, { thumb: cover }) // (another object, for what shows it to notice)
+        }
+
         // The end of playback: the queue goes too, so Next and Previous
         // have nothing to start (they restarted the album, or a video with
         // its player closed, or loaded index -1 and left the sound on).
@@ -543,6 +557,7 @@ ApplicationWindow {
             if (window.view === "player")
                 window.showGrid()
         }
+        function onAlbumCoverMade(albumKey, cover) { player.takeCover(albumKey, cover) }
     }
 
     Connections {
@@ -609,6 +624,8 @@ ApplicationWindow {
     Binding { target: MediaSession; property: "track"; value: player.current ?? ({}) }
     Binding { target: MediaSession; property: "playing"; value: window.playingNow }
     Binding { target: MediaSession; property: "position"; value: window.mpv.position }
+    // (While a video opens, mpv still has the file before it.)
+    Binding { target: MediaSession; property: "duration"; value: playerView.loading ? 0 : window.mpv.duration }
     Binding { target: MediaSession; property: "volume"; value: App.volume }
     Binding { target: MediaSession; property: "shuffle"; value: player.shuffle }
     // MPRIS knows None, Playlist and Track; autoplay and none both read as None.
@@ -891,7 +908,8 @@ ApplicationWindow {
         id: coverOverlay
         // A track's cover at its own size, not the grid's scaled copy.
         source: !player.current ? ""
-              : player.current.kind === "track" && player.current.thumb != "" ? "image://cover/" + encodeURIComponent(player.current.path)
+              : player.current.kind === "track" && player.current.thumb != ""
+                ? "image://cover/" + encodeURIComponent(player.current.path) + "?" + encodeURIComponent(player.current.thumb) // (read again when the cover is another)
               : player.current.thumb
     }
 

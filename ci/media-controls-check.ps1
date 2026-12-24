@@ -1,11 +1,15 @@
 # The player in Windows' media controls (src/ui/SystemMediaControls.cpp), as
 # Windows itself lists it: ci/smoke.sh runs this on Windows with an album of
-# two songs and a cover. Listed only while something is loaded, with title,
-# artist, cover, state and position; its buttons, the seek bar and the media
-# keys work the player, the keys with another window in front and with the
-# player's window hidden. Windows PowerShell, whose .NET can call WinRT.
+# two songs, a cover that is put beside them while it plays, and a video of the
+# first that is longer than the song. Listed only while something is loaded,
+# with title, artist, cover, state, length and position; its buttons, the seek
+# bar and the media keys work the player, the keys with another window in front
+# and with the player's window hidden. Windows PowerShell, whose .NET can call
+# WinRT. (The same on Linux: media-controls-check.py.)
 # Usage: media-controls-check.ps1 <mvplayer.exe> <work folder>
-# (<work folder>\lib-media: the album "Probes" by Ann, "One" (90 s) and "Two" (80 s))
+# (<work folder>\lib-media: the album "Probes" by Ann, "One" (90 s) and "Two"
+# (80 s), without a cover; mvlib-media: the video of "One" (120 s);
+# media-cover.jpg: the album's cover, for later)
 param([string]$Exe, [string]$Work)
 $ErrorActionPreference = 'Stop'
 
@@ -67,7 +71,6 @@ try {
     function Status { $s = Session; if ($s) { "$($s.GetPlaybackInfo().PlaybackStatus)" } }
 
     Within 60 { $s = State; $s.libraryTracks -eq 2 -and -not $s.scanning }
-    Within 15 { Test-Path "$Work\mvlib-media\.mvplayer\covers\*.jpg" } # (an album played before its cover is made shows none)
     # (Another player's, on a desktop in use, is not to be pressed.)
     if (Session) { throw 'a player is listed already: this one, idle, or another' }
     Check 'idle, it is not listed' $true "listed: $(($manager.GetSessions() | ForEach-Object SourceAppUserModelId) -join ', ')"
@@ -79,12 +82,20 @@ try {
     $shown = Shown
     Check 'playing, it is listed' (Session) (Session).SourceAppUserModelId
     Check 'title and artist' ($shown.Title -eq 'One' -and $shown.Artist -eq 'Ann' -and $shown.AlbumArtist -eq 'Ann') "$($shown.Title), $($shown.Artist), $($shown.AlbumArtist)"
+    Check 'no cover yet' (-not $shown.Thumbnail) "a cover: $([bool]$shown.Thumbnail)"
+    $loads = (State).loads
+    Start-Sleep -Milliseconds 1100 # (the folder has to be newer than the note that it has no picture: CoverCache)
+    Copy-Item "$Work\media-cover.jpg" "$Work\lib-media\P\cover.jpg"
+    $null = Say 'rescan'
+    Within 15 { (Shown).Thumbnail }
+    $shown = Shown
     $color = 'no cover'
     if ($shown.Thumbnail) {
         $picture = $asStream.Invoke($null, @((Await ($shown.Thumbnail.OpenReadAsync()) $streamType)))
         $color = (New-Object System.Drawing.Bitmap $picture).GetPixel(50, 50)
     }
-    Check 'the cover (orange)' ($color.R -gt 200 -and $color.B -lt 80) $color
+    Check 'the cover (orange), once it is made' ($color.R -gt 200 -and $color.B -lt 80) $color
+    Check 'and the song played on' ((State).loads -eq $loads -and (State).playing -eq 'One') "$((State).playing), loaded $((State).loads - $loads) times since"
     $can = (Session).GetPlaybackInfo().Controls
     Check 'its buttons' ($can.IsPauseEnabled -and $can.IsNextEnabled -and $can.IsPreviousEnabled -and $can.IsPlaybackPositionEnabled) "pause $($can.IsPauseEnabled), next $($can.IsNextEnabled), previous $($can.IsPreviousEnabled), seek $($can.IsPlaybackPositionEnabled)"
     $line = (Session).GetTimelineProperties()
@@ -113,6 +124,22 @@ try {
     $null = Await ((Session).TrySkipPreviousAsync()) ([bool])
     Within 5 { (Shown).Title -eq 'One' }
     Check 'previous' ((State).playing -eq 'One' -and (Shown).Title -eq 'One') "$((State).playing), shown $((Shown).Title)"
+
+    # The song's video in its place, half a minute longer than the song.
+    $null = Say 'video-follows on'
+    $null = Say 'play-album 0'
+    Within 15 { $s = State; $s.videoUp -and [math]::Abs($s.duration - 120) -lt 1 -and [math]::Abs((Session).GetTimelineProperties().EndTime.TotalSeconds - $s.duration) -lt 0.01 }
+    $s = State
+    $line = (Session).GetTimelineProperties()
+    Check "the video's length" ($s.videoUp -and [math]::Abs($line.EndTime.TotalSeconds - $s.duration) -lt 0.01 -and $line.MaxSeekTime -eq $line.EndTime) "$($line.EndTime), the player's $($s.duration) s"
+    $null = Await ((Session).TryChangePlaybackPositionAsync(100 * 10000000)) ([bool])
+    $there = { foreach ($at in (State).position, (Session).GetTimelineProperties().Position.TotalSeconds) { if ($at -lt 99 -or $at -gt 110) { return $false } }; $true }
+    Within 5 $there
+    Check "a seek past the song's length" ((& $there) -and (State).playing -eq 'One') "at $((State).position) s, shown $((Session).GetTimelineProperties().Position)"
+    $null = Say 'video-follows off'
+    $null = Say 'play-album 0'
+    Within 15 { $s = State; -not $s.videoUp -and [math]::Abs($s.duration - 90) -lt 1 -and [math]::Abs((Session).GetTimelineProperties().EndTime.TotalSeconds - $s.duration) -lt 0.01 }
+    Check "and the song's own again" ([math]::Abs((Session).GetTimelineProperties().EndTime.TotalSeconds - 90) -lt 1) (Session).GetTimelineProperties().EndTime
 
     $other = Start-Process notepad -PassThru
     Within 15 { [Desktop]::InFront() -notin 0, $app.Id }

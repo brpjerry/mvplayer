@@ -50,6 +50,10 @@ void MediaSession::setTrack(const QVariantMap &track)
 {
     if (track == m_track)
         return;
+    // Another file: the duration is still that of the one before it, until
+    // the player has opened this one.
+    if (track.value(QStringLiteral("path")) != m_track.value(QStringLiteral("path")))
+        m_duration = 0;
     m_track = track;
     emit trackChanged();
     changed(QStringLiteral("Metadata"));
@@ -73,6 +77,15 @@ void MediaSession::setPosition(double seconds)
         return;
     m_position = seconds;
     emit positionChanged();
+}
+
+void MediaSession::setDuration(double seconds)
+{
+    if (seconds == m_duration)
+        return;
+    m_duration = seconds;
+    emit durationChanged();
+    changed(QStringLiteral("Metadata"));
 }
 
 void MediaSession::setVolume(double volume)
@@ -123,7 +136,7 @@ void MediaSession::setFullscreen(bool fullscreen)
 
 double MediaSession::length() const
 {
-    return m_track.value(QStringLiteral("duration")).toDouble();
+    return m_duration > 0 ? m_duration : m_track.value(QStringLiteral("duration")).toDouble();
 }
 
 void MediaSession::attach(QWindow *window)

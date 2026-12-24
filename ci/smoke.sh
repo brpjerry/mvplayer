@@ -1978,18 +1978,42 @@ echo "== binaries start"
 "$BUILD/mvplayer-import" --help >/dev/null
 QT_QPA_PLATFORM=offscreen "$BUILD/mvplayer$EXE" --help >/dev/null
 
-# Windows' own media controls and the media keys (see
-# ci/media-controls-check.ps1), with a window on the runner's desktop.
-# Bugs caught: 1, False positives: 0
+# The player in the system's media controls: Windows' own and the media keys
+# (ci/media-controls-check.ps1, with a window on the runner's desktop), and
+# MPRIS on Linux (ci/media-controls-check.py, on a D-Bus session of its own;
+# left out where the D-Bus tools or Python's dbus and gi modules are missing).
+# An album of two songs whose cover is put beside them while it plays, and a
+# video of the first that is longer than the song: put in the database, no
+# lookup is needed.
+echo "== the system's media controls"
+mkdir -p "$WORK/lib-media/P" "$WORK/mvlib-media/V"
+ffmpeg -v error -y -f lavfi -i "$(song 247 29 | sed 's/d=40/d=90/')" -metadata title="One" -metadata artist=Ann -metadata album_artist=Ann -metadata album=Probes -metadata track=1 "$WORK/lib-media/P/1.flac"
+ffmpeg -v error -y -f lavfi -i "$(song 329 41 | sed 's/d=40/d=80/')" -metadata title="Two" -metadata artist=Ann -metadata album_artist=Ann -metadata album=Probes -metadata track=2 "$WORK/lib-media/P/2.flac"
+ffmpeg -v error -y -f lavfi -i "color=c=orange:s=640x640:d=1" -frames:v 1 "$WORK/media-cover.jpg"
+ffmpeg -v error -y -f lavfi -i "testsrc2=s=160x90:r=10:d=120" -f lavfi -i "sine=f=247:d=120" -c:v libx264 -preset ultrafast -c:a libopus "$WORK/mvlib-media/V/one.mkv"
+MVPLAYER_YTDLP="$EMPTY" MVPLAYER_NO_ACOUSTID=1 timeout 120 "$BUILD/mvplayer-import" --music-dir "$WORK/lib-media" --mv-dir "$WORK/mvlib-media" >/dev/null 2>&1
+python3 - "$WORK/mvlib-media/.mvplayer/library.db" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+video = db.execute("INSERT INTO videos (yt_id, yt_title, title, artist, album_artist, path, duration, review) VALUES ('one', 'One (MV)', 'One', 'Ann', 'Ann', 'V/one.mkv', 120, 0)").lastrowid
+assert db.execute("UPDATE tracks SET state = 'done', video_id = ? WHERE title = 'One'", (video,)).rowcount == 1
+db.commit()
+PY
 if [[ -n "$EXE" ]]; then
-    echo "== the system's media controls"
-    mkdir -p "$WORK/lib-media/P" "$WORK/mvlib-media"
-    ffmpeg -v error -y -f lavfi -i "$(song 247 29 | sed 's/d=40/d=90/')" -metadata title="One" -metadata artist=Ann -metadata album_artist=Ann -metadata album=Probes -metadata track=1 "$WORK/lib-media/P/1.flac"
-    ffmpeg -v error -y -f lavfi -i "$(song 329 41 | sed 's/d=40/d=80/')" -metadata title="Two" -metadata artist=Ann -metadata album_artist=Ann -metadata album=Probes -metadata track=2 "$WORK/lib-media/P/2.flac"
-    ffmpeg -v error -y -f lavfi -i "color=c=orange:s=640x640:d=1" -frames:v 1 "$WORK/lib-media/P/cover.jpg"
+    # Bugs caught: 1, False positives: 0
     MVPLAYER_YTDLP="$EMPTY" MVPLAYER_NO_ACOUSTID=1 QT_QUICK_BACKEND=software timeout 300 \
         powershell -NoProfile -ExecutionPolicy Bypass -File "$(cygpath -w "$(dirname "$0")/media-controls-check.ps1")" \
         "$(cygpath -aw "$BUILD/mvplayer$EXE")" "$(cygpath -aw "$WORK")"
+else
+    # Bugs caught: 0, False positives: 0
+    MEDIA_RESULT=0
+    MVPLAYER_YTDLP="$EMPTY" MVPLAYER_NO_ACOUSTID=1 python3 "$(dirname "$0")/media-controls-check.py" "$BUILD/mvplayer" "$WORK" > "$WORK/media.log" 2>&1 || MEDIA_RESULT=$?
+    if [[ "$MEDIA_RESULT" -eq 77 ]]; then
+        echo "skipped: no dbus-run-session, or no dbus and gi modules for Python"
+    elif [[ "$MEDIA_RESULT" -ne 0 ]]; then
+        cat "$WORK/media.log"
+        exit 1
+    fi
 fi
 
 # The player itself, offscreen and muted, driven over its control socket:
