@@ -1234,18 +1234,18 @@ void ImportManager::releaseCandidates(qint64 videoId, const QVector<Database::Ca
 bool ImportManager::addCandidate(const VideoInfo &video, const TrackInfo &track, const AudioAlign::Result &align,
                                  const ImportSettings &cfg, QString *error)
 {
-    // One whose audio is in the file already has it there once.
-    for (const Database::CandidateRow &c : m_db->candidateRows(video.id)) {
-        if (c.stream > 0 && c.trackKey == m_db->currentKey(track)) {
-            m_db->addCandidate(video.id, track, c.stream, qMax(align.likeness, 1e-6), c.audioDetail, c.spans);
-            emit videoChanged(video.id);
-            return true;
-        }
-    }
     int stream = 0;
     QString detail;
     QVector<AudioSpan> spans = songSpans(align);
     if (cfg.replaceAudio && libraryIsBetter(track, storedYoutubeQuality(video))) {
+        // One whose audio is in the file already has it there once.
+        for (const Database::CandidateRow &c : m_db->candidateRows(video.id)) {
+            if (c.stream > 0 && c.trackKey == m_db->currentKey(track)) {
+                m_db->addCandidate(video.id, track, c.stream, qMax(align.likeness, 1e-6), c.audioDetail, c.spans);
+                emit videoChanged(video.id);
+                return true;
+            }
+        }
         const AudioAlign::Result placed = placedWhole(align);
         if (placed.byOffset) {
             const QString workDir = QDir(dataDir(cfg.mvDir)).filePath(QStringLiteral("tmp/audio-%1").arg(video.id));
@@ -1724,8 +1724,9 @@ void ImportManager::adviceJob(qint64 videoId, qint64 trackId, bool again, const 
     if (m_cancel)
         return;
     QVector<TrackInfo> others;
+    const qint64 own = m_db->currentKey(*track); // (a scan may have numbered it meanwhile)
     for (const Database::Candidate &c : m_db->candidates(videoId)) {
-        if (Database::trackKey(c.track) != key)
+        if (Database::trackKey(c.track) != own)
             others.append(c.track);
     }
     Judge::Answer a;

@@ -632,8 +632,9 @@ void Database::rekeyOldCandidates()
         while (q.next())
             old.append({q.value(0).toLongLong(), q.value(1).toLongLong()});
     }
+    const bool all = !q.lastError().isValid();
     q.finish();
-    if (old.isEmpty())
+    if (old.isEmpty() || !all)
         return;
     Transaction atOnce(this);
     for (const auto &[from, to] : std::as_const(old))
@@ -1755,7 +1756,7 @@ QVector<TrackInfo> Database::unlinkOthers(qint64 videoId, const TrackInfo &keepe
     q.addBindValue(videoId);
     bindCurrentKey(q, trackKey(keeper));
     run(q);
-    for (const TrackInfo &still : tracksForVideo(videoId))
+    for (const TrackInfo &still : tracksForVideo(videoId, true))
         out.removeIf([&](const TrackInfo &t) { return t.id == still.id; });
     return out;
 }
@@ -2120,8 +2121,10 @@ qint64 Database::restoreVideo(const VideoInfo &v)
 bool Database::videoRejectedFor(const TrackInfo &track, const QString &ytId)
 {
     QSqlQuery q(conn());
-    q.prepare(QStringLiteral("SELECT 1 FROM rejected_videos WHERE key = ? AND yt_id = ?"));
+    // (Also for the recording that a track read a while ago has by now.)
+    q.prepare(QStringLiteral("SELECT 1 FROM rejected_videos WHERE key IN (?, 'r' || %1) AND yt_id = ?").arg(QLatin1String(kCurrentKeySql)));
     q.addBindValue(rejectionKey(track));
+    bindCurrentKey(q, trackKey(track));
     q.addBindValue(ytId);
     return run(q) && q.next();
 }

@@ -1760,10 +1760,18 @@ private slots:
 
     // Bugs caught: 0, False positives: 0
     // A card with the song's audio in its file is looked at again, and the
-    // judge is not sure of it: it stays as it is, and the audio is not put in
-    // once more.
+    // judge is not sure of it: it stays, with what the judge said, and the
+    // audio is not put in once more. It plays that audio, or YouTube's where
+    // the library's is not wanted anymore.
+    void cardTheJudgeIsUnsureOf_data()
+    {
+        QTest::addColumn<bool>("replaceAudio");
+        QTest::newRow("the library's audio") << true;
+        QTest::newRow("YouTube's audio") << false;
+    }
     void cardTheJudgeIsUnsureOf()
     {
+        QFETCH(bool, replaceAudio);
         FakeJudge judge;
         judge.picks = {QStringLiteral("card")};
         judge.says = QStringLiteral("unsure");
@@ -1788,6 +1796,8 @@ private slots:
         lib.db->setRecording(track, lib.db->newRecording()); // (as above)
         const qint64 id = lib.giveMusicVideo(alpha, QStringLiteral("card"), 392, true);
         QVERIFY(id > 0 && lib.putUnderReview(id, alpha, 1));
+        settings.replaceAudio = replaceAudio;
+        lib.importer->setSettings(settings);
         const auto audio = [&] { return probed(lib.db->video(id)->path, QStringLiteral("stream=codec_name"), QStringLiteral("a")); };
         QCOMPARE(audio(), QStringLiteral("flac opus"));
 
@@ -1796,8 +1806,9 @@ private slots:
         QVERIFY(idle.wait(60000));
         QVERIFY(!judge.images.isEmpty() && judge.images.last() > 0);
         QVERIFY(lib.db->video(id) && lib.db->video(id)->review);
+        QCOMPARE(lib.db->advice(id).size(), 1);
         QCOMPARE(lib.db->candidateRows(id).size(), 1);
-        QCOMPARE(lib.db->candidateRows(id).first().stream, 1);
+        QCOMPARE(lib.db->candidateRows(id).first().stream, replaceAudio ? 1 : 0);
         QCOMPARE(audio(), QStringLiteral("flac opus"));
     }
 
@@ -2685,16 +2696,20 @@ private slots:
     // Another file of a song that has a card is looked up as well, and the
     // scan finds that it is the same recording meanwhile. The card has the
     // song as its candidate already: once, with its audio in the file once.
-    // And where the card was accepted before, both files have the video.
+    // Where the card was accepted before, both files have the video, and where
+    // it is turned down while the lookup goes on, it does not come back.
     void fileJoinsItsRecordingDuringItsLookup_data()
     {
         QTest::addColumn<bool>("accepted");
-        QTest::newRow("the song has a card") << false;
-        QTest::newRow("the song has a video") << true;
+        QTest::addColumn<bool>("turnedDown");
+        QTest::newRow("the song has a card") << false << false;
+        QTest::newRow("the song has a video") << true << false;
+        QTest::newRow("the song's card is turned down") << false << true;
     }
     void fileJoinsItsRecordingDuringItsLookup()
     {
         QFETCH(bool, accepted);
+        QFETCH(bool, turnedDown);
         qputenv("MVPLAYER_NO_MUSICBRAINZ", "1");
         qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
         const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_NO_MUSICBRAINZ"); qunsetenv("MVPLAYER_MIN_TRACK_SECS"); });
@@ -2741,8 +2756,16 @@ private slots:
         idle.clear();
         lib.importer->rescan();
         QTRY_COMPARE_WITH_TIMEOUT(track(second).recording, track(first).recording, 30000);
+        if (turnedDown) {
+            lib.importer->rejectVideo(before.id);
+            QVERIFY(QTest::qWaitFor([&] { return !lib.importer->settling(); }, 30000));
+        }
         QVERIFY(site.release(QStringLiteral("other.listen")));
         QVERIFY(idle.wait(60000));
+        if (turnedDown) {
+            QVERIFY(lib.db->allVideos().isEmpty() && lib.files().isEmpty());
+            return;
+        }
         if (accepted) {
             for (const QString &path : {first, second})
                 QVERIFY2(lib.videoOf(path) && lib.videoOf(path)->id == before.id && lib.videoOf(path)->given, qPrintable(path));
