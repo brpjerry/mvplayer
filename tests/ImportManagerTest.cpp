@@ -35,6 +35,7 @@ public:
     QVector<int> images; // of each question, in the order they came
     bool hold = false;   // questions are taken, and not answered before answer()
     QStringList picks;   // of the uploads found
+    QString says = QStringLiteral("accept"); // its verdict
 
     void answer()
     {
@@ -72,7 +73,7 @@ public:
                     for (const QString &id : std::as_const(picks))
                         picked << QJsonObject{{"id", id}, {"why", "it looks right"}};
                     const QJsonObject verdict{{"lookup", true}, {"queries", QJsonArray{"the song"}}, {"picks", picked}, {"options", QJsonArray{QJsonObject{{"index", 1}, {"kind", "official music video"}, {"official_mv", true}, {"confidence", 0.9}}}},
-                                              {"verdict", "accept"}, {"chosen", 1}, {"confidence", 0.9}, {"reason", "it is"}};
+                                              {"verdict", says}, {"chosen", 1}, {"confidence", 0.9}, {"reason", "it is"}};
                     const QJsonObject message{{"content", QJsonArray{QJsonObject{{"type", "text"}, {"text", QString::fromUtf8(QJsonDocument(verdict).toJson())}}}},
                                               {"stop_reason", "end_turn"}, {"usage", QJsonObject{}}};
                     const QByteArray body = QJsonDocument(message).toJson();
@@ -1285,6 +1286,145 @@ private slots:
     }
 
     // Bugs caught: 0, False positives: 0
+    // A track waits for a verdict on a card and is looked up again, and the
+    // verdict comes while the lookup is busy with another upload: listens to
+    // it, before or after it looked at the card, or downloads it to be the
+    // track's video. An accepted video stays, and nothing is left of what the
+    // lookup found. Taken back (G10), the card waits as before, and the track
+    // is looked up again at once.
+    void verdictDuringALookup_data()
+    {
+        QTest::addColumn<bool>("accept");
+        QTest::addColumn<bool>("cardFirst"); // the lookup is past the card when the verdict comes
+        QTest::addColumn<bool>("otherFits"); // the other upload is the track's outright
+        QTest::addColumn<QString>("busy");
+        const QString listen = QStringLiteral("other.listen"), download = QStringLiteral("other.video");
+        QTest::newRow("accepted after the lookup saw the card, nothing else fits") << true << true << false << listen;
+        QTest::newRow("accepted before the lookup sees the card, nothing else fits") << true << false << false << listen;
+        QTest::newRow("accepted, and the other upload fits") << true << true << true << listen;
+        QTest::newRow("accepted during the other one's download") << true << true << true << download;
+        QTest::newRow("turned down before the lookup sees the card") << false << false << false << listen;
+    }
+    void verdictDuringALookup()
+    {
+        QFETCH(bool, accept);
+        QFETCH(bool, cardFirst);
+        QFETCH(bool, otherFits);
+        QFETCH(QString, busy);
+        qputenv("MVPLAYER_NO_MUSICBRAINZ", "1");
+        qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
+        const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_NO_MUSICBRAINZ"); qunsetenv("MVPLAYER_MIN_TRACK_SECS"); });
+        Library lib;
+        const FakeSite site(lib.tmp.filePath(QStringLiteral("site")));
+        const QString card = QStringLiteral("card"), other = QStringLiteral("other");
+        QVERIFY(site.offer({card}, 392) && site.offer({other}, otherFits ? 392 : 523));
+        // A fan's upload is never taken outright; the better title is looked at first.
+        const QString good = QStringLiteral("Ann - Beta (Official Music Video)"), plain = QStringLiteral("Ann - Beta");
+        QVERIFY(site.list({{card, cardFirst ? good : plain, QStringLiteral("Fans"), false},
+                           {other, cardFirst ? plain : good, otherFits ? QStringLiteral("Ann") : QStringLiteral("Fans"), otherFits}}));
+        const QString beta = lib.music + QStringLiteral("/beta.flac");
+        QVERIFY(writeFlac(beta, 392, QStringLiteral("Beta"), QStringLiteral("Ann"), QString()));
+        ImportSettings settings = lib.settings();
+        settings.replaceAudio = settings.skipStillImages = false;
+        settings.allowUnofficial = true;
+        lib.importer->setSettings(settings);
+        lib.importer->setKeepsUndo(true);
+        QVERIFY(lib.settle());
+        lib.db->setRecording(lib.db->tracksByPath().value(beta).id, lib.db->newRecording()); // (or the scan gives it one midway through)
+        const qint64 id = lib.giveMusicVideo(beta, card, 392, false);
+        QVERIFY(id > 0 && lib.putUnderReview(id, beta, 0));
+
+        QVERIFY(site.hold(busy));
+        QSignalSpy idle(lib.importer.get(), &ImportManager::idle);
+        QCOMPARE(lib.importer->reimportVideo(id), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(site.asked(busy), 30000);
+        if (accept)
+            lib.importer->approveVideo(id);
+        else
+            lib.importer->rejectVideo(id);
+        QVERIFY(QTest::qWaitFor([&] { return !lib.importer->settling(); }, 30000));
+        QVERIFY(site.release(busy));
+        QVERIFY(idle.wait(60000));
+
+        const TrackInfo t = lib.db->tracksByPath().value(beta);
+        QVERIFY(!lib.db->videoByYtId(other));
+        QVERIFY(!QFile::exists(ImportManager::dataDir(lib.mv) + QStringLiteral("/tmp/job-%1").arg(t.id)));
+        if (!accept) {
+            QCOMPARE(t.state, QStringLiteral("not_found"));
+            QVERIFY(!lib.db->videoByYtId(card) && lib.files().isEmpty());
+            return;
+        }
+        const std::optional<VideoInfo> v = lib.videoOf(beta);
+        QVERIFY2(v && v->id == id, "the accepted video is not the track's anymore");
+        QVERIFY(t.state == QLatin1String("done") && !t.reimport && v->given && !v->review);
+        QCOMPARE(lib.files().keys(), QStringList{QDir(lib.mv).relativeFilePath(v->path)});
+
+        if (otherFits)
+            return;
+        QCOMPARE(lib.logged(QStringLiteral("lookup")), 1);
+        QVERIFY(lib.undo());
+        QTRY_COMPARE_WITH_TIMEOUT(lib.logged(QStringLiteral("lookup")), 2, 30000);
+        QVERIFY(lib.db->video(id) && lib.db->video(id)->review && !lib.videoOf(beta));
+        QCOMPARE(lib.db->candidacies(t).size(), 1);
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // A video replaced by hand while its track is looked up again: the chosen
+    // one stays, whether the lookup finds nothing, another video or that the
+    // old one is still right, and nothing is left of the others.
+    void replaceDuringALookup_data()
+    {
+        QTest::addColumn<bool>("otherFits");
+        QTest::addColumn<QString>("busy");
+        QTest::newRow("nothing else fits") << false << QStringLiteral("other.listen");
+        QTest::newRow("another fits") << true << QStringLiteral("other.listen");
+        QTest::newRow("another is being downloaded") << true << QStringLiteral("other.video");
+    }
+    void replaceDuringALookup()
+    {
+        QFETCH(bool, otherFits);
+        QFETCH(QString, busy);
+        qputenv("MVPLAYER_NO_MUSICBRAINZ", "1");
+        qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
+        const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_NO_MUSICBRAINZ"); qunsetenv("MVPLAYER_MIN_TRACK_SECS"); });
+        Library lib;
+        const FakeSite site(lib.tmp.filePath(QStringLiteral("site")));
+        const QString other = QStringLiteral("other"), chosen = QStringLiteral("chosen");
+        QVERIFY(site.offer({chosen, QStringLiteral("old")}, 392) && site.offer({other}, otherFits ? 392 : 523));
+        QVERIFY(site.list({{other, QStringLiteral("Ann - Beta (Official Music Video)"), QStringLiteral("Ann"), true}}));
+        const QString beta = lib.music + QStringLiteral("/beta.flac");
+        QVERIFY(writeFlac(beta, 392, QStringLiteral("Beta"), QStringLiteral("Ann"), QString()));
+        ImportSettings settings = lib.settings();
+        settings.skipStillImages = false;
+        lib.importer->setSettings(settings);
+        QVERIFY(lib.settle());
+        lib.db->setRecording(lib.db->tracksByPath().value(beta).id, lib.db->newRecording()); // (or the scan gives it one midway through)
+        const qint64 old = lib.giveMusicVideo(beta, QStringLiteral("old"), 392, false);
+        QVERIFY(old > 0);
+
+        QVERIFY(site.hold(busy));
+        QSignalSpy idle(lib.importer.get(), &ImportManager::idle);
+        QCOMPARE(lib.importer->reimportVideo(old), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(site.asked(busy), 30000);
+        QVERIFY(lib.importer->replaceWith(old, chosen));
+        QTRY_VERIFY_WITH_TIMEOUT(!lib.importer->replacing(), 60000);
+        QVERIFY(site.release(busy));
+        QVERIFY(idle.wait(60000));
+
+        const std::optional<VideoInfo> v = lib.videoOf(beta);
+        QVERIFY2(v && v->ytId == chosen, "the chosen video is not the track's anymore");
+        QVERIFY(v->given && !v->review);
+        QCOMPARE(lib.db->tracksByPath().value(beta).state, QStringLiteral("done"));
+        QCOMPARE(lib.db->allVideos().size(), 1);
+        QStringList videos;
+        for (const QString &file : lib.files().keys()) {
+            if (file.endsWith(QLatin1String(".mkv")))
+                videos << file;
+        }
+        QCOMPARE(videos, QStringList{QDir(lib.mv).relativeFilePath(v->path)});
+    }
+
+    // Bugs caught: 0, False positives: 0
     // The upload is chosen for one track while an import brings it in for
     // another of the same name: one of them waits for the other, and there is
     // one video of it, with a file that plays.
@@ -1489,6 +1629,67 @@ private slots:
         QVERIFY(v && v->ytId == QLatin1String("up") && !lib.db->video(old));
         QCOMPARE(v->audioSource, QStringLiteral("youtube"));
         QCOMPARE(probed(v->path, QStringLiteral("stream=codec_name"), QStringLiteral("a")), QStringLiteral("opus"));
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // A card with two candidates is accepted for one of them while the judge
+    // is asked about it for the other, or for that one: whatever the judge
+    // says of it then, the video stays where the user gave it.
+    void verdictWhileTheJudgeIsAsked_data()
+    {
+        QTest::addColumn<QString>("says");
+        QTest::addColumn<bool>("same"); // accepted for the track that is looked up
+        QTest::newRow("turned down, for the other one") << QStringLiteral("reject all") << false;
+        QTest::newRow("turned down, for the same one") << QStringLiteral("reject all") << true;
+        QTest::newRow("taken for the other one") << QStringLiteral("accept") << false;
+    }
+    void verdictWhileTheJudgeIsAsked()
+    {
+        QFETCH(QString, says);
+        QFETCH(bool, same);
+        FakeJudge judge;
+        judge.picks = {QStringLiteral("card")};
+        judge.says = says;
+        qputenv("MVPLAYER_CLAUDE_API", QStringLiteral("http://127.0.0.1:%1").arg(judge.serverPort()).toUtf8());
+        qputenv("MVPLAYER_NO_MUSICBRAINZ", "1");
+        qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
+        const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_CLAUDE_API"); qunsetenv("MVPLAYER_NO_MUSICBRAINZ"); qunsetenv("MVPLAYER_MIN_TRACK_SECS"); });
+        Library lib;
+        const FakeSite site(lib.tmp.filePath(QStringLiteral("site")));
+        QFile key(lib.tmp.filePath(QStringLiteral("key")));
+        QVERIFY(key.open(QIODevice::WriteOnly) && key.write("sk-ant-test-00000000000000000000\n") > 0);
+        key.close();
+        QVERIFY(site.offer({QStringLiteral("card")}, 392));
+        const QString alpha = lib.music + QStringLiteral("/alpha.flac"), beta = lib.music + QStringLiteral("/beta.flac");
+        QVERIFY(writeFlac(alpha, 392, QStringLiteral("Alpha"), QStringLiteral("Ann"), QString()));
+        QVERIFY(writeFlac(beta, 330, QStringLiteral("Beta"), QStringLiteral("Ann"), QString()));
+        ImportSettings settings = lib.settings();
+        settings.judgeMode = QStringLiteral("judge");
+        settings.judgeKeyFile = key.fileName();
+        lib.importer->setSettings(settings);
+        QVERIFY(lib.settle());
+        for (const QString &path : {alpha, beta})
+            lib.db->setRecording(lib.db->tracksByPath().value(path).id, lib.db->newRecording()); // (or the scan gives it one midway through)
+        const qint64 id = lib.giveMusicVideo(alpha, QStringLiteral("card"), 392, false);
+        QVERIFY(id > 0 && lib.putUnderReview(id, alpha, 0) && lib.putUnderReview(id, beta, 0));
+
+        QSignalSpy idle(lib.importer.get(), &ImportManager::idle);
+        connect(lib.importer.get(), &ImportManager::jobChanged, this, [&](const JobStatus &s) {
+            if (s.stage == QLatin1String("Looking at the picture"))
+                judge.hold = true; // the verdict, asked for next
+        });
+        const qint64 looked = lib.db->tracksByPath().value(alpha).id;
+        QCOMPARE(lib.importer->reimport({looked}), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(!judge.images.isEmpty() && judge.images.last() > 0, 60000);
+        lib.importer->approveVideo(id, same ? looked : lib.db->tracksByPath().value(beta).id);
+        QVERIFY(QTest::qWaitFor([&] { return !lib.importer->settling(); }, 30000));
+        judge.answer();
+        QVERIFY(idle.wait(60000));
+
+        const std::optional<VideoInfo> v = lib.videoOf(same ? alpha : beta);
+        QVERIFY2(v && v->id == id, "the accepted video is not the track's anymore");
+        QVERIFY(v->given && !v->review && lib.hasFile(id));
+        QVERIFY(!lib.videoOf(same ? beta : alpha));
     }
 
     // Bugs caught: 0, False positives: 0
