@@ -1219,8 +1219,9 @@ void ImportManager::withdraw(const TrackInfo &track, const QVector<VideoInfo> &f
 void ImportManager::releaseCandidates(qint64 videoId, const QVector<Database::Candidate> &were, const TrackInfo *keeper, const QString &why)
 {
     m_db->clearCandidates(videoId);
+    const qint64 kept = keeper ? m_db->currentKey(*keeper) : 0;
     for (const Database::Candidate &c : were) {
-        if (keeper && Database::trackKey(c.track) == Database::trackKey(*keeper))
+        if (keeper && m_db->currentKey(c.track) == kept)
             continue;
         // One that is queued for a lookup keeps its turn; one that has a
         // video by now is settled.
@@ -1237,6 +1238,14 @@ bool ImportManager::addCandidate(const VideoInfo &video, const TrackInfo &track,
     QString detail;
     QVector<AudioSpan> spans = songSpans(align);
     if (cfg.replaceAudio && libraryIsBetter(track, storedYoutubeQuality(video))) {
+        // One whose audio is in the file already has it there once.
+        for (const Database::CandidateRow &c : m_db->candidateRows(video.id)) {
+            if (c.stream > 0 && c.trackKey == m_db->currentKey(track)) {
+                m_db->addCandidate(video.id, track, c.stream, qMax(align.likeness, 1e-6), c.audioDetail, c.spans);
+                emit videoChanged(video.id);
+                return true;
+            }
+        }
         const AudioAlign::Result placed = placedWhole(align);
         if (placed.byOffset) {
             const QString workDir = QDir(dataDir(cfg.mvDir)).filePath(QStringLiteral("tmp/audio-%1").arg(video.id));
@@ -1715,8 +1724,9 @@ void ImportManager::adviceJob(qint64 videoId, qint64 trackId, bool again, const 
     if (m_cancel)
         return;
     QVector<TrackInfo> others;
+    const qint64 own = m_db->currentKey(*track); // (a scan may have numbered it meanwhile)
     for (const Database::Candidate &c : m_db->candidates(videoId)) {
-        if (Database::trackKey(c.track) != key)
+        if (Database::trackKey(c.track) != own)
             others.append(c.track);
     }
     Judge::Answer a;
@@ -3643,8 +3653,9 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
     // where a track that has left the music folders has it too.)
     auto dropPrior = [&](const QString &why) {
         bool held = false;
+        const qint64 own = m_db->currentKey(track);
         for (const TrackInfo &o : m_db->tracksForVideo(prior->id, true)) {
-            if (Database::trackKey(o) == Database::trackKey(track))
+            if (Database::trackKey(o) == own)
                 continue;
             held = true;
             break;
@@ -4424,6 +4435,12 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
 
         if (auto existing = m_db->videoByYtId(c.id)) {
             const bool theTracks = prior && existing->id == prior->id;
+            // A scan can have found a file without a number to be one of a
+            // recording that has cards: they are this track's as well.
+            if (existing->review && track.recording <= 0) {
+                for (const VideoInfo &v : m_db->candidacies(track))
+                    held.insert(v.id);
+            }
             const bool candidateOf = existing->review && held.contains(existing->id);
             if (candidateOf) {
                 const Page page = knowChannel(*existing);
@@ -5010,7 +5027,7 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
         QVector<Judge::Upload> uploads;
         QJsonArray logUploads;
         QVector<TrackInfo> others;
-        QSet<qint64> otherKeys{Database::trackKey(track)};
+        QSet<qint64> otherKeys{m_db->currentKey(track)};
         for (const JudgeCase &jc : std::as_const(cases)) {
             uploads.append(jc.upload);
             logUploads.append(QJsonObject{{QStringLiteral("id"), jc.c.id}, {QStringLiteral("title"), jc.c.title}, {QStringLiteral("channel"), jc.upload.channel},

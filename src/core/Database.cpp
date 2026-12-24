@@ -245,6 +245,17 @@ QString trackKeySql(const char *alias = "")
 {
     return QString::fromLatin1(kTrackKeySql).arg(QLatin1String(alias));
 }
+
+// A key read a while ago as it is now: of a track whose recording had no
+// number then and has one since. Within the statement that uses it, so that a
+// scan cannot number the track in between; takes the values of bindCurrentKey.
+const char *kCurrentKeySql = "COALESCE((SELECT recording FROM tracks WHERE id = -? AND recording > 0), ?)";
+
+void bindCurrentKey(QSqlQuery &q, qint64 key)
+{
+    q.addBindValue(key);
+    q.addBindValue(key);
+}
 } // namespace
 
 // Layout 4 had tracks share videos, and had review "groups": videos that
@@ -602,7 +613,34 @@ bool Database::init(QString *error)
             return false;
         }
     }
+    rekeyOldCandidates();
     return true;
+}
+
+// Versions that saved a lookup's result by the key the track had when the
+// lookup began left candidates by minus the track's id although its recording
+// had been numbered meanwhile, and the next lookup added the track once more.
+// And what the judge said of a candidate stayed behind when that moved.
+void Database::rekeyOldCandidates()
+{
+    QVector<std::pair<qint64, qint64>> old; // key -> the key now
+    QSqlQuery q(conn());
+    q.prepare(QStringLiteral("SELECT old.track_key, t.recording FROM (SELECT track_key FROM candidates WHERE track_key < 0"
+                             " UNION SELECT track_key FROM judge_advice WHERE track_key < 0) old"
+                             " JOIN tracks t ON t.id = -old.track_key WHERE t.recording > 0"));
+    if (run(q)) {
+        while (q.next())
+            old.append({q.value(0).toLongLong(), q.value(1).toLongLong()});
+    }
+    const bool all = !q.lastError().isValid();
+    q.finish();
+    if (old.isEmpty() || !all)
+        return;
+    Transaction atOnce(this);
+    for (const auto &[from, to] : std::as_const(old))
+        rekeyCandidates(from, to);
+    if (atOnce.commit())
+        qInfo("[db] candidates of %lld tracks go by their recording now", static_cast<long long>(old.size()));
 }
 
 QHash<QString, TrackInfo> Database::tracksByPath()
@@ -1001,17 +1039,29 @@ void Database::setRecording(qint64 trackId, qint64 recording)
     rekeyCandidates(from, to);
 }
 
+qint64 Database::currentKey(const TrackInfo &t)
+{
+    QSqlQuery q(conn());
+    q.prepare(QStringLiteral("SELECT ") + QLatin1String(kCurrentKeySql));
+    bindCurrentKey(q, trackKey(t));
+    return run(q) && q.next() ? q.value(0).toLongLong() : trackKey(t);
+}
+
 void Database::rekeyCandidates(qint64 fromKey, qint64 toKey)
 {
-    QSqlQuery move(conn());
-    move.prepare(QStringLiteral("UPDATE OR IGNORE candidates SET track_key = ? WHERE track_key = ?"));
-    move.addBindValue(toKey);
-    move.addBindValue(fromKey);
-    run(move);
-    QSqlQuery rest(conn());
-    rest.prepare(QStringLiteral("DELETE FROM candidates WHERE track_key = ?"));
-    rest.addBindValue(fromKey);
-    run(rest);
+    // (And what the judge said of them. One that is there by the new key
+    // already is the same candidate: the old one goes.)
+    for (const char *table : {"candidates", "judge_advice"}) {
+        QSqlQuery move(conn());
+        move.prepare(QStringLiteral("UPDATE OR IGNORE %1 SET track_key = ? WHERE track_key = ?").arg(QLatin1String(table)));
+        move.addBindValue(toKey);
+        move.addBindValue(fromKey);
+        run(move);
+        QSqlQuery rest(conn());
+        rest.prepare(QStringLiteral("DELETE FROM %1 WHERE track_key = ?").arg(QLatin1String(table)));
+        rest.addBindValue(fromKey);
+        run(rest);
+    }
 }
 
 void Database::joinRecording(qint64 trackId, qint64 memberId, bool trackLeads)
@@ -1314,11 +1364,11 @@ void Database::addCandidate(qint64 videoId, const TrackInfo &track, int stream, 
                             const QVector<AudioSpan> &spans)
 {
     QSqlQuery q(conn());
-    q.prepare(QStringLiteral("INSERT INTO candidates (video_id, track_key, stream, fit, audio_detail, spans) VALUES (?, ?, ?, ?, ?, ?)"
+    q.prepare(QStringLiteral("INSERT INTO candidates (video_id, track_key, stream, fit, audio_detail, spans) VALUES (?, %1, ?, ?, ?, ?)"
                              " ON CONFLICT(video_id, track_key) DO UPDATE SET stream = excluded.stream, fit = excluded.fit,"
-                             " audio_detail = excluded.audio_detail, spans = excluded.spans"));
+                             " audio_detail = excluded.audio_detail, spans = excluded.spans").arg(QLatin1String(kCurrentKeySql)));
     q.addBindValue(videoId);
-    q.addBindValue(trackKey(track));
+    bindCurrentKey(q, trackKey(track));
     q.addBindValue(stream);
     q.addBindValue(fit);
     q.addBindValue(QString(audioDetail.isNull() ? QStringLiteral("") : audioDetail));
@@ -1338,19 +1388,19 @@ void Database::setYoutubeSpans(qint64 videoId, const QVector<AudioSpan> &spans)
 void Database::setYoutubeSpans(qint64 videoId, const TrackInfo &candidate, const QVector<AudioSpan> &spans)
 {
     QSqlQuery q(conn());
-    q.prepare(QStringLiteral("UPDATE candidates SET spans = ? WHERE video_id = ? AND track_key = ? AND stream = 0"));
+    q.prepare(QStringLiteral("UPDATE candidates SET spans = ? WHERE video_id = ? AND track_key = %1 AND stream = 0").arg(QLatin1String(kCurrentKeySql)));
     q.addBindValue(spans.isEmpty() ? QVariant() : QVariant(audioSpansText(spans)));
     q.addBindValue(videoId);
-    q.addBindValue(trackKey(candidate));
+    bindCurrentKey(q, trackKey(candidate));
     run(q);
 }
 
 void Database::removeCandidate(qint64 videoId, const TrackInfo &track)
 {
     QSqlQuery q(conn());
-    q.prepare(QStringLiteral("DELETE FROM candidates WHERE video_id = ? AND track_key = ?"));
+    q.prepare(QStringLiteral("DELETE FROM candidates WHERE video_id = ? AND track_key = %1").arg(QLatin1String(kCurrentKeySql)));
     q.addBindValue(videoId);
-    q.addBindValue(trackKey(track));
+    bindCurrentKey(q, trackKey(track));
     run(q);
 }
 
@@ -1441,12 +1491,12 @@ void Database::setAdvice(const Advice &a)
 {
     QSqlQuery q(conn());
     q.prepare(QStringLiteral("INSERT INTO judge_advice (video_id, track_key, mode, model, keep, probability, kind, source, version, whole, note, asked_at)"
-                             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                             " VALUES (?, %1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                              " ON CONFLICT(video_id, track_key) DO UPDATE SET mode = excluded.mode, model = excluded.model, keep = excluded.keep,"
                              " probability = excluded.probability, kind = excluded.kind, source = excluded.source, version = excluded.version,"
-                             " whole = excluded.whole, note = excluded.note, asked_at = excluded.asked_at"));
+                             " whole = excluded.whole, note = excluded.note, asked_at = excluded.asked_at").arg(QLatin1String(kCurrentKeySql)));
     q.addBindValue(a.videoId);
-    q.addBindValue(a.trackKey);
+    bindCurrentKey(q, a.trackKey);
     q.addBindValue(a.mode);
     q.addBindValue(a.model);
     q.addBindValue(a.keep ? 1 : 0);
@@ -1538,9 +1588,9 @@ QVector<VideoInfo> Database::candidacies(const TrackInfo &track)
 {
     QVector<VideoInfo> out;
     QSqlQuery q(conn());
-    q.prepare(QStringLiteral("SELECT %1 FROM videos WHERE review = 1 AND id IN (SELECT video_id FROM candidates WHERE track_key = ?) ORDER BY id")
-                  .arg(QLatin1String(kVideoCols)));
-    q.addBindValue(trackKey(track));
+    q.prepare(QStringLiteral("SELECT %1 FROM videos WHERE review = 1 AND id IN (SELECT video_id FROM candidates WHERE track_key = %2) ORDER BY id")
+                  .arg(QLatin1String(kVideoCols), QLatin1String(kCurrentKeySql)));
+    bindCurrentKey(q, trackKey(track));
     if (run(q)) {
         while (q.next())
             out << resolved(readVideo(q));
@@ -1699,17 +1749,15 @@ void Database::setTrackPending(qint64 trackId)
 
 QVector<TrackInfo> Database::unlinkOthers(qint64 videoId, const TrackInfo &keeper)
 {
-    QVector<TrackInfo> out;
-    for (const TrackInfo &t : tracksForVideo(videoId)) {
-        if (trackKey(t) != trackKey(keeper))
-            out << t;
-    }
+    QVector<TrackInfo> out = tracksForVideo(videoId);
     QSqlQuery q(conn());
     q.prepare(QStringLiteral("UPDATE tracks SET state = 'pending', video_id = NULL, message = ''"
-                             " WHERE video_id = ? AND %1 != ?").arg(trackKeySql()));
+                             " WHERE video_id = ? AND %1 != %2").arg(trackKeySql(), QLatin1String(kCurrentKeySql)));
     q.addBindValue(videoId);
-    q.addBindValue(trackKey(keeper));
+    bindCurrentKey(q, trackKey(keeper));
     run(q);
+    for (const TrackInfo &still : tracksForVideo(videoId, true))
+        out.removeIf([&](const TrackInfo &t) { return t.id == still.id; });
     return out;
 }
 
@@ -1967,9 +2015,10 @@ void Database::restoreCandidates(qint64 videoId, const QVector<CandidateRow> &ro
     clearCandidates(videoId);
     for (const CandidateRow &r : rows) {
         QSqlQuery q(conn());
-        q.prepare(QStringLiteral("INSERT INTO candidates (video_id, track_key, stream, fit, audio_detail, spans) VALUES (?, ?, ?, ?, ?, ?)"));
+        q.prepare(QStringLiteral("INSERT INTO candidates (video_id, track_key, stream, fit, audio_detail, spans) VALUES (?, %1, ?, ?, ?, ?)"
+                                 " ON CONFLICT(video_id, track_key) DO NOTHING").arg(QLatin1String(kCurrentKeySql)));
         q.addBindValue(videoId);
-        q.addBindValue(r.trackKey);
+        bindCurrentKey(q, r.trackKey);
         q.addBindValue(r.stream);
         q.addBindValue(r.fit);
         q.addBindValue(r.audioDetail);
@@ -2072,8 +2121,10 @@ qint64 Database::restoreVideo(const VideoInfo &v)
 bool Database::videoRejectedFor(const TrackInfo &track, const QString &ytId)
 {
     QSqlQuery q(conn());
-    q.prepare(QStringLiteral("SELECT 1 FROM rejected_videos WHERE key = ? AND yt_id = ?"));
+    // (Also for the recording that a track read a while ago has by now.)
+    q.prepare(QStringLiteral("SELECT 1 FROM rejected_videos WHERE key IN (?, 'r' || %1) AND yt_id = ?").arg(QLatin1String(kCurrentKeySql)));
     q.addBindValue(rejectionKey(track));
+    bindCurrentKey(q, trackKey(track));
     q.addBindValue(ytId);
     return run(q) && q.next();
 }

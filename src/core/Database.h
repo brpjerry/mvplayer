@@ -63,6 +63,9 @@ public:
         QVector<AudioSpan> spans; // where the track is in the video, and in that stream where there is one
     };
     static qint64 trackKey(const TrackInfo &t) { return t.recording > 0 ? t.recording : -t.id; }
+    // The same as the library has it now, where the track was read a while
+    // ago: a scan may have numbered its recording during its lookup.
+    qint64 currentKey(const TrackInfo &t);
     // Several writes of the calling thread as one: nothing another thread
     // writes comes between them, and the library has all of them or none.
     // One statement that fails is the end of it: those after it are not
@@ -123,7 +126,8 @@ public:
     // folders stay on record and are not listed; candidateCount counts them.
     QVector<Candidate> candidates(qint64 videoId);
     int candidateCount(qint64 videoId);
-    // The videos under review the track is a candidate of.
+    // The videos under review the track is a candidate of. (What is asked and
+    // written of a track's candidacies goes by its current key.)
     QVector<VideoInfo> candidacies(const TrackInfo &track);
     // Every video under review, oldest first.
     QVector<VideoInfo> videosUnderReview();
@@ -343,6 +347,7 @@ private:
     VideoInfo resolved(VideoInfo v) const;
     bool upgradeLayout(int from, QString *error);
     void rekeyCandidates(qint64 fromKey, qint64 toKey);
+    void rekeyOldCandidates();
     bool hasRecording(qint64 recording);
 
     QString m_file;
