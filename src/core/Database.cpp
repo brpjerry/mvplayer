@@ -620,12 +620,14 @@ bool Database::init(QString *error)
 // Versions that saved a lookup's result by the key the track had when the
 // lookup began left candidates by minus the track's id although its recording
 // had been numbered meanwhile, and the next lookup added the track once more.
+// And what the judge said of a candidate stayed behind when that moved.
 void Database::rekeyOldCandidates()
 {
     QVector<std::pair<qint64, qint64>> old; // key -> the key now
     QSqlQuery q(conn());
-    q.prepare(QStringLiteral("SELECT DISTINCT c.track_key, t.recording FROM candidates c JOIN tracks t ON t.id = -c.track_key"
-                             " WHERE c.track_key < 0 AND t.recording > 0"));
+    q.prepare(QStringLiteral("SELECT old.track_key, t.recording FROM (SELECT track_key FROM candidates WHERE track_key < 0"
+                             " UNION SELECT track_key FROM judge_advice WHERE track_key < 0) old"
+                             " JOIN tracks t ON t.id = -old.track_key WHERE t.recording > 0"));
     if (run(q)) {
         while (q.next())
             old.append({q.value(0).toLongLong(), q.value(1).toLongLong()});
@@ -1754,9 +1756,9 @@ QVector<TrackInfo> Database::unlinkOthers(qint64 videoId, const TrackInfo &keepe
     }
     QSqlQuery q(conn());
     q.prepare(QStringLiteral("UPDATE tracks SET state = 'pending', video_id = NULL, message = ''"
-                             " WHERE video_id = ? AND %1 != ?").arg(trackKeySql()));
+                             " WHERE video_id = ? AND %1 != %2").arg(trackKeySql(), QLatin1String(kCurrentKeySql)));
     q.addBindValue(videoId);
-    q.addBindValue(kept);
+    bindCurrentKey(q, trackKey(keeper));
     run(q);
     return out;
 }

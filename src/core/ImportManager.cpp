@@ -4426,6 +4426,12 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
 
         if (auto existing = m_db->videoByYtId(c.id)) {
             const bool theTracks = prior && existing->id == prior->id;
+            // A scan can have found a file without a number to be one of a
+            // recording that has cards: they are this track's as well.
+            if (existing->review && track.recording <= 0) {
+                for (const VideoInfo &v : m_db->candidacies(track))
+                    held.insert(v.id);
+            }
             const bool candidateOf = existing->review && held.contains(existing->id);
             if (candidateOf) {
                 const Page page = knowChannel(*existing);
@@ -4698,9 +4704,8 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
                 continue;
             }
             QHash<qint64, TrackInfo> holders; // one file per recording: its best
-            const qint64 ownKey = m_db->currentKey(track);
             for (const TrackInfo &o : m_db->tracksForVideo(existing->id)) {
-                if (Database::trackKey(o) == ownKey)
+                if (Database::trackKey(o) == Database::trackKey(track))
                     continue;
                 const auto it = holders.find(Database::trackKey(o));
                 if (it == holders.end())

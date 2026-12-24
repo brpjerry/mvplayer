@@ -590,7 +590,10 @@ Result scan(const QStringList &libraryRoots, const QStringList &lookupRoots, Dat
                     // A file new to the library takes what is known about its
                     // recording; otherwise whichever side has come further
                     // with its lookup passes that on to the other.
+                    Database::Transaction atOnce(&db);
                     db.joinRecording(t.id, member->id, !isNew && progress(t.state) > progress(member->state));
+                    if (!atOnce.commit())
+                        continue; // (as below)
                     t.recording = member->recording;
                     current.insert(t.id, t);
                     reload(t.recording);

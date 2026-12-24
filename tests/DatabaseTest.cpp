@@ -269,13 +269,17 @@ private slots:
         QCOMPARE(keys(), QVector<qint64>{recording});
         QCOMPARE(m_db->advice(card).size(), 1);
         QCOMPARE(m_db->advice(card).first().trackKey, recording); // (what the judge said of it goes with it)
-        m_db->restoreCandidates(card, kept);
+        m_db->restoreCandidates(card, kept + m_db->candidateRows(card)); // (by both keys)
         QCOMPARE(keys(), QVector<qint64>{recording});
+        advice.note = QStringLiteral("asked again");
         m_db->setAdvice(advice);
         QCOMPARE(m_db->advice(card).size(), 1);
+        QCOMPARE(m_db->advice(card).first().note, advice.note);
         m_db->addCandidate(card, *read, 0, 0.9, QString());
         QCOMPARE(keys(), QVector<qint64>{recording});
         QCOMPARE(m_db->candidateRows(card).first().fit, 0.9);
+        m_db->setYoutubeSpans(card, *read, {{1, 30, 0}});
+        QCOMPARE(m_db->candidateRows(card).first().spans.size(), 1);
         QCOMPARE(m_db->candidacies(*read).size(), 1);
         m_db->removeCandidate(card, *read);
         QVERIFY(keys().isEmpty() && m_db->candidacies(*read).isEmpty());

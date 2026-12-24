@@ -2614,8 +2614,11 @@ private slots:
 
         QVERIFY(site.hold(QStringLiteral("card.listen")));
         QSignalSpy idle(lib.importer.get(), &ImportManager::idle);
+        lib.db->setTrackReimport(track); // (or the import starts the scan at once, and it may be first)
         QCOMPARE(lib.importer->reimport({track}), 1);
         QTRY_VERIFY_WITH_TIMEOUT(site.asked(QStringLiteral("card.listen")), 30000);
+        QCOMPARE(lib.db->track(track)->recording, 0);
+        lib.importer->rescan();
         QTRY_VERIFY_WITH_TIMEOUT(lib.db->track(track)->recording > 0, 30000);
         QVERIFY(site.release(QStringLiteral("card.listen")));
         QVERIFY(idle.wait(60000));
@@ -2636,11 +2639,66 @@ private slots:
     }
 
     // Bugs caught: 0, False positives: 0
+    // Another file of a song that has a card is looked up as well, and the
+    // scan finds that it is the same recording meanwhile. The card has the
+    // song as its candidate already: once, with its audio in the file once.
+    void fileJoinsItsRecordingDuringItsLookup()
+    {
+        qputenv("MVPLAYER_NO_MUSICBRAINZ", "1");
+        qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
+        const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_NO_MUSICBRAINZ"); qunsetenv("MVPLAYER_MIN_TRACK_SECS"); });
+        Library lib;
+        const FakeSite site(lib.tmp.filePath(QStringLiteral("site")));
+        QVERIFY(site.offer({QStringLiteral("card")}, 392) && site.offer({QStringLiteral("other")}, 523));
+        const FakeSite::Upload card{QStringLiteral("card"), QStringLiteral("Ann - Beta"), QStringLiteral("Fans"), false};
+        QVERIFY(site.list({card}));
+        const QString first = lib.music + QStringLiteral("/first.flac"), second = lib.music + QStringLiteral("/second.flac");
+        QVERIFY(writeFlac(first, 392, QStringLiteral("Beta"), QStringLiteral("Ann"), QStringLiteral("One")));
+        ImportSettings settings = lib.settings();
+        settings.skipStillImages = false;
+        settings.allowUnofficial = true;
+        lib.importer->setSettings(settings);
+        QVERIFY(lib.settle());
+        const auto track = [&](const QString &path) { return lib.db->tracksByPath().value(path); };
+        QSignalSpy idle(lib.importer.get(), &ImportManager::idle);
+        QCOMPARE(lib.importer->reimport({track(first).id}), 1);
+        QVERIFY(idle.wait(60000));
+        QVERIFY(lib.settle());
+        QVERIFY(track(first).recording > 0);
+        QCOMPARE(lib.db->videosUnderReview().size(), 1);
+        const VideoInfo before = lib.db->videosUnderReview().first();
+        const auto audio = [&] { return probed(before.path, QStringLiteral("stream=codec_name"), QStringLiteral("a")); };
+        const QString streams = audio();
+        QCOMPARE(lib.db->candidateRows(before.id).size(), 1);
+        QCOMPARE(lib.db->candidateRows(before.id).first().stream, 1);
+
+        QVERIFY(writeFlac(second, 392, QStringLiteral("Beta"), QStringLiteral("Ann"), QStringLiteral("Two")));
+        QVERIFY(lib.settle());
+        QCOMPARE(track(second).recording, 0);
+        QVERIFY(QDir(ImportManager::dataDir(lib.mv) + QStringLiteral("/cache")).removeRecursively()); // (what was found is remembered for a day)
+        QVERIFY(site.list({{QStringLiteral("other"), QStringLiteral("Ann - Beta (Official Music Video)"), QStringLiteral("Fans"), false}, card}));
+        QVERIFY(site.hold(QStringLiteral("other.listen")));
+        lib.db->setTrackReimport(track(second).id); // (as above)
+        QCOMPARE(lib.importer->reimport({track(second).id}), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(site.asked(QStringLiteral("other.listen")), 30000);
+        QCOMPARE(track(second).recording, 0);
+        idle.clear();
+        lib.importer->rescan();
+        QTRY_COMPARE_WITH_TIMEOUT(track(second).recording, track(first).recording, 30000);
+        QVERIFY(site.release(QStringLiteral("other.listen")));
+        QVERIFY(idle.wait(60000));
+        QCOMPARE(lib.db->candidateRows(before.id).size(), 1);
+        QCOMPARE(lib.db->candidateRows(before.id).first().stream, 1);
+        QCOMPARE(audio(), streams);
+    }
+
+    // Bugs caught: 0, False positives: 0
     // A library in which a track is a card's candidate twice, by the number
     // of its recording and by what it went by before it had one: opening it
     // leaves the one by the recording. A card that has only the other has it
-    // by the recording from then on. Nothing else in the library changes, no
-    // file does, and the next opening finds nothing to do.
+    // by the recording from then on, and so do answers of the judge that
+    // were left behind. Nothing else in the library changes, no file does,
+    // and the next opening finds nothing to do.
     void candidatesThatAreListedTwice()
     {
         qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
@@ -2667,7 +2725,9 @@ private slots:
                 .arg(video).arg(-a.id).arg(QLatin1String(fit));
         };
         const Library::Whole clean = lib.whole();
-        QVERIFY(lib.sql({old(twice, "0.8"), old(before, "0.7")}));
+        QVERIFY(lib.sql({old(twice, "0.8"), old(before, "0.7"),
+                         QStringLiteral("INSERT INTO judge_advice (video_id, track_key, mode, model, keep, probability) VALUES (%1, %2, 'judge', 'one', 1, 0.6)")
+                             .arg(twice).arg(-a.id)}));
         QCOMPARE(lib.db->candidates(twice).size(), 3);
 
         QVERIFY(lib.db->init(nullptr));
@@ -2681,6 +2741,8 @@ private slots:
         QCOMPARE(lib.db->candidateRows(twice).first().stream, 1); // (its audio is in the file)
         QCOMPARE(keys(before), QVector<qint64>{a.recording});
         QCOMPARE(lib.db->candidateRows(before).first().fit, 0.7);
+        QCOMPARE(lib.db->advice(twice).size(), 1);
+        QCOMPARE(lib.db->advice(twice).first().trackKey, a.recording);
         const Library::Whole opened = lib.whole();
         QCOMPARE(opened.files, clean.files);
         QCOMPARE(opened.rows.size(), clean.rows.size() + 1);
@@ -2688,6 +2750,12 @@ private slots:
             QVERIFY2(opened.rows.contains(row), qPrintable(row));
 
         QVERIFY(lib.db->init(nullptr));
+        QVERIFY(lib.whole() == opened);
+
+        // (An answer whose candidate went by the recording already.)
+        QVERIFY(lib.sql({QStringLiteral("UPDATE judge_advice SET track_key = %1").arg(-a.id)}));
+        QVERIFY(lib.db->init(nullptr));
+        QCOMPARE(lib.db->advice(twice).first().trackKey, a.recording);
         QVERIFY(lib.whole() == opened);
     }
 };
