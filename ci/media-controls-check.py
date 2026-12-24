@@ -56,6 +56,7 @@ def check_all(player_exe, work):
     dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
     bus = dbus.SessionBus()
     told = {}  # the player's properties as the desktop knows them
+    lengths = []  # (title, seconds) each time it was told of what plays
     failed = []
 
     def check(name, ok, seen=""):
@@ -72,8 +73,14 @@ def check_all(player_exe, work):
             told.update(controls().GetAll(PLAYER, dbus_interface=PROPERTIES))
 
     bus.watch_name_owner(SERVICE, owner_changed)
-    bus.add_signal_receiver(lambda interface, values, gone: told.update(values) if interface == PLAYER else None,
-                            "PropertiesChanged", PROPERTIES, path=PATH)
+
+    def changed(interface, values, _gone):
+        if interface == PLAYER:
+            told.update(values)
+            if "Metadata" in values:
+                lengths.append((about("xesam:title"), length()))
+
+    bus.add_signal_receiver(changed, "PropertiesChanged", PROPERTIES, path=PATH)
 
     def about(key):
         return told.get("Metadata", {}).get(key)
@@ -114,6 +121,7 @@ def check_all(player_exe, work):
         check("a song's length", wait(lambda: abs(length() - state()["duration"]) < 0.01), (length(), state()["duration"]))
         check("no cover yet", about("mpris:artUrl") is None and state()["trackAccent"] == "", told)
         loads = state()["loads"]
+        time.sleep(1.1)  # (the folder has to be newer than the note that it has no picture: CoverCache)
         shutil.copy(f"{work}/media-cover.jpg", f"{work}/lib-media/P/cover.jpg")
         ipc("rescan")
         check("the cover, once it is made", wait(lambda: about("mpris:artUrl")), told)
@@ -132,12 +140,14 @@ def check_all(player_exe, work):
         desktop.SetPosition(dbus.ObjectPath(about("mpris:trackid")), dbus.Int64(100_000_000))
         check("a seek past the song's length", wait(lambda: 100 <= state()["position"] < 110), state()["position"])
         ipc("seek 87")
-        wait(lambda: 87 <= state()["position"] < 90)
+        check("just before the song's end", wait(lambda: 87 <= state()["position"] < 90), state()["position"])
         desktop.Seek(dbus.Int64(8_000_000))
-        check("a jump past it", wait(lambda: 94 < state()["position"] < 105) and state()["playing"] == "One", state())
+        # (Not waited for as long as it takes to get there without a jump.)
+        check("a jump past it", wait(lambda: 94 < state()["position"] < 105, 3) and state()["playing"] == "One", state()["position"])
         desktop.Seek(dbus.Int64(60_000_000))
         check("a jump past the video's end is the next song", wait(lambda: plays("Two", 80)) and about("xesam:title") == "Two", state())
         check("with its own length", wait(lambda: abs(length() - state()["duration"]) < 0.01), (length(), state()["duration"]))
+        check("and never with that of what played before", all(abs(told_length - 80) < 1 for title, told_length in lengths if title == "Two"), lengths)
 
         desktop.Stop()
         check("stop, and it is not listed", wait(lambda: not told and not bus.name_has_owner(SERVICE)), told)

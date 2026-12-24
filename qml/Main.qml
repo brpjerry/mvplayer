@@ -518,9 +518,13 @@ ApplicationWindow {
         // An album's cover is made in the background, and its tracks may be
         // playing by then: they, and those queued behind them, take it.
         function takeCover(albumKey, cover) {
-            for (const item of queue.concat(pendingQueue))
-                if (item.albumKey === albumKey)
-                    item.thumb = cover
+            for (const list of [queue, pendingQueue, fallback ? fallback.queue : []]) {
+                if (list.length === 0 || list[0].kind !== "track")
+                    continue // (videos, all of the grid's: they have pictures of their own)
+                for (const item of list)
+                    if (item.albumKey === albumKey)
+                        item.thumb = cover
+            }
             if (current && current.albumKey === albumKey)
                 current = Object.assign({}, current, { thumb: cover }) // (another object, for what shows it to notice)
         }
@@ -904,7 +908,8 @@ ApplicationWindow {
         id: coverOverlay
         // A track's cover at its own size, not the grid's scaled copy.
         source: !player.current ? ""
-              : player.current.kind === "track" && player.current.thumb != "" ? "image://cover/" + encodeURIComponent(player.current.path)
+              : player.current.kind === "track" && player.current.thumb != ""
+                ? "image://cover/" + encodeURIComponent(player.current.path) + "?" + encodeURIComponent(player.current.thumb) // (read again when the cover is another)
               : player.current.thumb
     }
 

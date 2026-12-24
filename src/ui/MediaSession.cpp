@@ -50,6 +50,10 @@ void MediaSession::setTrack(const QVariantMap &track)
 {
     if (track == m_track)
         return;
+    // Another file: the duration is still that of the one before it, until
+    // the player has opened this one.
+    if (track.value(QStringLiteral("path")) != m_track.value(QStringLiteral("path")))
+        m_duration = 0;
     m_track = track;
     emit trackChanged();
     changed(QStringLiteral("Metadata"));

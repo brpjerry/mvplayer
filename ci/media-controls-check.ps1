@@ -84,6 +84,7 @@ try {
     Check 'title and artist' ($shown.Title -eq 'One' -and $shown.Artist -eq 'Ann' -and $shown.AlbumArtist -eq 'Ann') "$($shown.Title), $($shown.Artist), $($shown.AlbumArtist)"
     Check 'no cover yet' (-not $shown.Thumbnail) "a cover: $([bool]$shown.Thumbnail)"
     $loads = (State).loads
+    Start-Sleep -Milliseconds 1100 # (the folder has to be newer than the note that it has no picture: CoverCache)
     Copy-Item "$Work\media-cover.jpg" "$Work\lib-media\P\cover.jpg"
     $null = Say 'rescan'
     Within 15 { (Shown).Thumbnail }
