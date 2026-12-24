@@ -75,6 +75,15 @@ void MediaSession::setPosition(double seconds)
     emit positionChanged();
 }
 
+void MediaSession::setDuration(double seconds)
+{
+    if (seconds == m_duration)
+        return;
+    m_duration = seconds;
+    emit durationChanged();
+    changed(QStringLiteral("Metadata"));
+}
+
 void MediaSession::setVolume(double volume)
 {
     if (volume == m_volume)
@@ -123,7 +132,7 @@ void MediaSession::setFullscreen(bool fullscreen)
 
 double MediaSession::length() const
 {
-    return m_track.value(QStringLiteral("duration")).toDouble();
+    return m_duration > 0 ? m_duration : m_track.value(QStringLiteral("duration")).toDouble();
 }
 
 void MediaSession::attach(QWindow *window)
