@@ -237,6 +237,56 @@ private slots:
     }
 
     // Bugs caught: 0, False positives: 0
+    // A track read before a scan numbered its recording, as a lookup holds
+    // it: what is written for it, and asked about it, goes by the number the
+    // library has for it now.
+    void trackNumberedSinceItWasRead()
+    {
+        VideoInfo v;
+        v.ytId = QStringLiteral("numbered");
+        v.path = QStringLiteral("A/numbered.mkv");
+        v.review = true;
+        const qint64 card = m_db->insertVideo(v);
+        const std::optional<TrackInfo> read = m_db->track(m_ids.value(QStringLiteral("A/Abbey/02.flac")));
+        QVERIFY(card > 0 && read && read->recording <= 0);
+        const auto keys = [&] {
+            QVector<qint64> out;
+            for (const Database::CandidateRow &r : m_db->candidateRows(card))
+                out << r.trackKey;
+            return out;
+        };
+        m_db->addCandidate(card, *read, 0, 0.5, QString());
+        const QVector<Database::CandidateRow> kept = m_db->candidateRows(card); // (as Undo keeps them)
+        Database::Advice advice;
+        advice.videoId = card;
+        advice.trackKey = Database::trackKey(*read);
+        advice.mode = advice.model = QStringLiteral("judge");
+        m_db->setAdvice(advice);
+        QCOMPARE(keys(), QVector<qint64>{-read->id});
+
+        const qint64 recording = m_db->giveNewRecording(read->id);
+        QVERIFY(recording > 0);
+        QCOMPARE(keys(), QVector<qint64>{recording});
+        QCOMPARE(m_db->advice(card).size(), 1);
+        QCOMPARE(m_db->advice(card).first().trackKey, recording); // (what the judge said of it goes with it)
+        m_db->restoreCandidates(card, kept);
+        QCOMPARE(keys(), QVector<qint64>{recording});
+        m_db->setAdvice(advice);
+        QCOMPARE(m_db->advice(card).size(), 1);
+        m_db->addCandidate(card, *read, 0, 0.9, QString());
+        QCOMPARE(keys(), QVector<qint64>{recording});
+        QCOMPARE(m_db->candidateRows(card).first().fit, 0.9);
+        QCOMPARE(m_db->candidacies(*read).size(), 1);
+        m_db->removeCandidate(card, *read);
+        QVERIFY(keys().isEmpty() && m_db->candidacies(*read).isEmpty());
+
+        m_db->setVideoReview(card, false);
+        m_db->setTrackResult(read->id, QStringLiteral("done"), card, QString());
+        QVERIFY(m_db->unlinkOthers(card, *read).isEmpty());
+        QCOMPARE(m_db->track(read->id)->videoId, card);
+    }
+
+    // Bugs caught: 0, False positives: 0
     // Several writes as one: where one of them fails, or their saving, or
     // another program has the library, none of them is there afterward, those
     // that came after the failure included. The next change is saved again,

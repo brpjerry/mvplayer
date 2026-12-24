@@ -1219,8 +1219,9 @@ void ImportManager::withdraw(const TrackInfo &track, const QVector<VideoInfo> &f
 void ImportManager::releaseCandidates(qint64 videoId, const QVector<Database::Candidate> &were, const TrackInfo *keeper, const QString &why)
 {
     m_db->clearCandidates(videoId);
+    const qint64 kept = keeper ? m_db->currentKey(*keeper) : 0;
     for (const Database::Candidate &c : were) {
-        if (keeper && Database::trackKey(c.track) == Database::trackKey(*keeper))
+        if (keeper && m_db->currentKey(c.track) == kept)
             continue;
         // One that is queued for a lookup keeps its turn; one that has a
         // video by now is settled.
@@ -3643,8 +3644,9 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
     // where a track that has left the music folders has it too.)
     auto dropPrior = [&](const QString &why) {
         bool held = false;
+        const qint64 own = m_db->currentKey(track);
         for (const TrackInfo &o : m_db->tracksForVideo(prior->id, true)) {
-            if (Database::trackKey(o) == Database::trackKey(track))
+            if (Database::trackKey(o) == own)
                 continue;
             held = true;
             break;
@@ -4696,8 +4698,9 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
                 continue;
             }
             QHash<qint64, TrackInfo> holders; // one file per recording: its best
+            const qint64 ownKey = m_db->currentKey(track);
             for (const TrackInfo &o : m_db->tracksForVideo(existing->id)) {
-                if (Database::trackKey(o) == Database::trackKey(track))
+                if (Database::trackKey(o) == ownKey)
                     continue;
                 const auto it = holders.find(Database::trackKey(o));
                 if (it == holders.end())
@@ -5010,7 +5013,7 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
         QVector<Judge::Upload> uploads;
         QJsonArray logUploads;
         QVector<TrackInfo> others;
-        QSet<qint64> otherKeys{Database::trackKey(track)};
+        QSet<qint64> otherKeys{m_db->currentKey(track)};
         for (const JudgeCase &jc : std::as_const(cases)) {
             uploads.append(jc.upload);
             logUploads.append(QJsonObject{{QStringLiteral("id"), jc.c.id}, {QStringLiteral("title"), jc.c.title}, {QStringLiteral("channel"), jc.upload.channel},

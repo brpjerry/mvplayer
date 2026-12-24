@@ -2588,6 +2588,108 @@ private slots:
         scan();
         QVERIFY(lib.db->tracksByPath().value(alpha).recording > 0);
     }
+
+    // Bugs caught: 0, False positives: 0
+    // A song outside the video folders is looked up at once when a re-import
+    // names it (H9), and has no number as a recording until the scan that
+    // comes with it gives it one. It is the card's candidate once, whichever
+    // was first, and still once when it is imported again.
+    void songNumberedDuringItsLookup()
+    {
+        qputenv("MVPLAYER_NO_MUSICBRAINZ", "1");
+        qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
+        const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_NO_MUSICBRAINZ"); qunsetenv("MVPLAYER_MIN_TRACK_SECS"); });
+        Library lib;
+        const FakeSite site(lib.tmp.filePath(QStringLiteral("site")));
+        QVERIFY(site.offer({QStringLiteral("card")}, 392));
+        QVERIFY(site.list({{QStringLiteral("card"), QStringLiteral("Ann - Beta (Official Music Video)"), QStringLiteral("Fans"), false}}));
+        const QString beta = lib.music + QStringLiteral("/beta.flac");
+        QVERIFY(writeFlac(beta, 392, QStringLiteral("Beta"), QStringLiteral("Ann"), QString()));
+        ImportSettings settings = lib.settings();
+        settings.replaceAudio = settings.skipStillImages = false;
+        lib.importer->setSettings(settings);
+        QVERIFY(lib.settle());
+        const qint64 track = lib.db->tracksByPath().value(beta).id;
+        QCOMPARE(lib.db->track(track)->recording, 0);
+
+        QVERIFY(site.hold(QStringLiteral("card.listen")));
+        QSignalSpy idle(lib.importer.get(), &ImportManager::idle);
+        QCOMPARE(lib.importer->reimport({track}), 1);
+        QTRY_VERIFY_WITH_TIMEOUT(site.asked(QStringLiteral("card.listen")), 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(lib.db->track(track)->recording > 0, 30000);
+        QVERIFY(site.release(QStringLiteral("card.listen")));
+        QVERIFY(idle.wait(60000));
+        const auto cards = [&] { return lib.db->videosUnderReview(); };
+        QCOMPARE(cards().size(), 1);
+        QCOMPARE(lib.db->candidates(cards().first().id).size(), 1);
+        QCOMPARE(lib.db->track(track)->state, QStringLiteral("review"));
+
+        // The next import has nothing to look up, and importing it again
+        // finds the card it has.
+        QVERIFY(lib.settle());
+        QCOMPARE(lib.logged(QStringLiteral("lookup")), 1);
+        QCOMPARE(lib.importer->reimport({track}), 1);
+        QVERIFY(idle.wait(60000));
+        QCOMPARE(lib.logged(QStringLiteral("lookup")), 2);
+        QCOMPARE(cards().size(), 1);
+        QCOMPARE(lib.db->candidateCount(cards().first().id), 1);
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // A library in which a track is a card's candidate twice, by the number
+    // of its recording and by what it went by before it had one: opening it
+    // leaves the one by the recording. A card that has only the other has it
+    // by the recording from then on. Nothing else in the library changes, no
+    // file does, and the next opening finds nothing to do.
+    void candidatesThatAreListedTwice()
+    {
+        qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
+        const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_MIN_TRACK_SECS"); });
+        Library lib;
+        const QString alpha = lib.music + QStringLiteral("/alpha.flac"), beta = lib.music + QStringLiteral("/beta.flac");
+        QVERIFY(writeFlac(alpha, 262, QStringLiteral("Alpha"), QStringLiteral("Ann"), QStringLiteral("One")));
+        QVERIFY(writeFlac(beta, 392, QStringLiteral("Beta"), QStringLiteral("Ann"), QStringLiteral("Two")));
+        lib.importer->setSettings(lib.settings());
+        QVERIFY(lib.settle());
+        QVERIFY(lib.sql({QStringLiteral("UPDATE tracks SET recording = CASE title WHEN 'Alpha' THEN 7 ELSE 0 END")})); // (Beta has no number yet)
+        const TrackInfo a = lib.db->tracksByPath().value(alpha), b = lib.db->tracksByPath().value(beta);
+        QCOMPARE(a.recording, 7);
+        QCOMPARE(b.recording, 0);
+        const qint64 twice = lib.giveMusicVideo(alpha, QStringLiteral("twice"), 262, true);
+        QVERIFY(twice > 0 && lib.putUnderReview(twice, alpha, 1));
+        lib.db->addCandidate(twice, b, 0, 0.4, QString());
+        const qint64 before = lib.giveMusicVideo(alpha, QStringLiteral("before"), 262, false);
+        QVERIFY(before > 0);
+        lib.db->setVideoReview(before, true);
+        lib.db->setTrackResult(a.id, QStringLiteral("review"), 0, QString());
+        const auto old = [&](qint64 video, const char *fit) {
+            return QStringLiteral("INSERT INTO candidates (video_id, track_key, stream, fit, audio_detail) VALUES (%1, %2, 0, %3, '')")
+                .arg(video).arg(-a.id).arg(QLatin1String(fit));
+        };
+        const Library::Whole clean = lib.whole();
+        QVERIFY(lib.sql({old(twice, "0.8"), old(before, "0.7")}));
+        QCOMPARE(lib.db->candidates(twice).size(), 3);
+
+        QVERIFY(lib.db->init(nullptr));
+        const auto keys = [&](qint64 video) {
+            QVector<qint64> out;
+            for (const Database::CandidateRow &r : lib.db->candidateRows(video))
+                out << r.trackKey;
+            return out;
+        };
+        QCOMPARE(keys(twice), (QVector<qint64>{a.recording, -b.id}));
+        QCOMPARE(lib.db->candidateRows(twice).first().stream, 1); // (its audio is in the file)
+        QCOMPARE(keys(before), QVector<qint64>{a.recording});
+        QCOMPARE(lib.db->candidateRows(before).first().fit, 0.7);
+        const Library::Whole opened = lib.whole();
+        QCOMPARE(opened.files, clean.files);
+        QCOMPARE(opened.rows.size(), clean.rows.size() + 1);
+        for (const QString &row : clean.rows)
+            QVERIFY2(opened.rows.contains(row), qPrintable(row));
+
+        QVERIFY(lib.db->init(nullptr));
+        QVERIFY(lib.whole() == opened);
+    }
 };
 
 int main(int argc, char **argv)
