@@ -388,17 +388,18 @@ private:
     void onJobFinished(qint64 trackId);
     void runJob(qint64 trackId, const ImportSettings &cfg);
     // Rebuilds a video's file with the track's audio as its main audio.
-    // `also`: what else is written with it, as one change. Where that cannot
-    // be saved, the file is as it was, and the error is kNotSaved.
+    // `also`: what else is written with it, as one change; false when the
+    // video is not wanted anymore. Then, and where it cannot be saved (the
+    // error is kNotSaved), the file is as it was.
     bool keepYoutubeAudio(const VideoInfo &video, const TrackInfo &track, const AudioAlign::Result &align, QString *error,
-                          const std::function<void()> &also = {});
+                          const std::function<bool()> &also = {});
     bool putLibraryAudioIn(const VideoInfo &video, const TrackInfo &track, const AudioAlign::Result &align,
-                           const ImportSettings &cfg, QString *error, bool review = false, const std::function<void()> &also = {});
-    bool saveRebuilt(const VideoInfo &v, const QString &before, const std::function<void()> &also, QString *error);
+                           const ImportSettings &cfg, QString *error, bool review = false, const std::function<bool()> &also = {});
+    bool saveRebuilt(const VideoInfo &v, const QString &before, const std::function<bool()> &also, QString *error);
     // A video of the library becomes this track's: it plays the track's audio
     // (`own`) or YouTube's, and is listed under the track. Its claim is held.
     bool giveVideoTo(const VideoInfo &video, const TrackInfo &track, const AudioAlign::Result &align, bool own,
-                     const ImportSettings &cfg, QString *error, const std::function<void()> &also = {});
+                     const ImportSettings &cfg, QString *error, const std::function<bool()> &also = {});
     // What was built for an upload goes, unless the library has it as a video.
     void dropOutput(const QString &ytId, const QString &file, const QString &thumb);
     void upgradeVideos(const ImportSettings &cfg);
@@ -466,7 +467,7 @@ private:
     int m_lastStep = 0; // the last that changed something, taken back or not (the same)
     QMutex m_asideMutex; // the folder of what is set aside: made and removed
     std::unique_ptr<Undo> m_recording; // the verdict being carried out, on its thread
-    QThread *m_recordingThread = nullptr;
+    std::atomic<QThread *> m_recordingThread{nullptr}; // (asked by the lookups' threads too)
 
     std::atomic<bool> m_blocked{false};
     std::atomic<int> m_failStreak{0}; // network failures in a row, across jobs

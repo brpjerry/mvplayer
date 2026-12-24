@@ -325,6 +325,7 @@ public:
         QString state;
         qint64 videoId = 0;
         QString message;
+        bool reimport = false;
     };
     // The import state of every file of a candidate's recording.
     QVector<TrackState> trackStates(qint64 trackKey);

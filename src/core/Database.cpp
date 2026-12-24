@@ -1982,23 +1982,24 @@ QVector<Database::TrackState> Database::trackStates(qint64 trackKey)
 {
     QVector<TrackState> out;
     QSqlQuery q(conn());
-    q.prepare(QStringLiteral("SELECT id, state, video_id, message FROM tracks WHERE %1 = ?")
+    q.prepare(QStringLiteral("SELECT id, state, video_id, message, reimport FROM tracks WHERE %1 = ?")
                   .arg(trackKey > 0 ? QStringLiteral("recording") : QStringLiteral("id")));
     q.addBindValue(trackKey > 0 ? trackKey : -trackKey);
     if (!run(q))
         return out;
     while (q.next())
-        out << TrackState{q.value(0).toLongLong(), q.value(1).toString(), q.value(2).toLongLong(), q.value(3).toString()};
+        out << TrackState{q.value(0).toLongLong(), q.value(1).toString(), q.value(2).toLongLong(), q.value(3).toString(), q.value(4).toBool()};
     return out;
 }
 
 void Database::restoreTrackState(const TrackState &t)
 {
     QSqlQuery q(conn());
-    q.prepare(QStringLiteral("UPDATE tracks SET state = ?, video_id = ?, message = ? WHERE id = ?"));
+    q.prepare(QStringLiteral("UPDATE tracks SET state = ?, video_id = ?, message = ?, reimport = ? WHERE id = ?"));
     q.addBindValue(t.state);
     q.addBindValue(t.videoId > 0 ? QVariant(t.videoId) : QVariant());
     q.addBindValue(t.message);
+    q.addBindValue(t.reimport ? 1 : 0);
     q.addBindValue(t.id);
     run(q);
 }
