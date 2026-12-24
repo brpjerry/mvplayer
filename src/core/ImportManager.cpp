@@ -549,7 +549,7 @@ void ImportManager::beginUndo(int step, const QString &verdict, const QString &l
 
 bool ImportManager::recording() const
 {
-    return m_recording && QThread::currentThread() == m_recordingThread;
+    return m_recordingThread == QThread::currentThread();
 }
 
 bool ImportManager::recordVideo(const VideoInfo &v)
@@ -3664,13 +3664,14 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
     // video stays, as it was before: in review, or not.)
     const auto abandon = [&] {
         for (qint64 id : std::as_const(added)) {
-            if (prior && id == prior->id)
+            // (By its upload: a video that went meanwhile leaves its number to the next.)
+            const auto v = m_db->video(id);
+            if (!v || (prior && v->ytId == prior->ytId))
                 continue;
-            if (const auto v = m_db->video(id)) {
-                m_db->removeVideo(id);
+            if (m_db->removeVideo(id))
                 clearAway(*v);
-            }
         }
+        added.clear();
         logVideos = QJsonArray();
     };
 
@@ -3740,20 +3741,32 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
                 videoId = prior->id;
             }
         }
-        const auto save = [&] {
+        bool given = false, saved = false;
+        {
             // As one, for a verdict to come before it or after it.
             Database::Transaction atOnce(m_db);
-            if (settled())
-                return false;
-            m_db->setTrackResult(trackId, outcome, videoId, message);
-            if (track.reimport)
-                m_db->clearTrackReimport(trackId);
-            atOnce.commit();
-            return true;
-        };
-        if (!save()) {
+            given = settled();
+            if (!given) {
+                m_db->setTrackResult(trackId, outcome, videoId, message);
+                if (track.reimport)
+                    m_db->clearTrackReimport(trackId);
+                saved = atOnce.commit();
+            }
+        }
+        if (given) {
             giveWay();
             return;
+        }
+        if (!saved) {
+            // The library has the track as it was, and looks it up again:
+            // it keeps what it had, and what was brought in for it goes.
+            leaving.clear();
+            abandon();
+            dropped = false;
+            if (prior && !priorKept)
+                priorFate = QStringLiteral("unjudged");
+            outcome = QStringLiteral("failed");
+            message = kNotSaved;
         }
         if (dropped) {
             dropPrior(outcome == QLatin1String("done") ? QStringLiteral("another video is the track's")

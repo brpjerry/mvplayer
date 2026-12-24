@@ -467,7 +467,7 @@ private:
     int m_lastStep = 0; // the last that changed something, taken back or not (the same)
     QMutex m_asideMutex; // the folder of what is set aside: made and removed
     std::unique_ptr<Undo> m_recording; // the verdict being carried out, on its thread
-    QThread *m_recordingThread = nullptr;
+    std::atomic<QThread *> m_recordingThread{nullptr}; // (asked by the lookups' threads too)
 
     std::atomic<bool> m_blocked{false};
     std::atomic<int> m_failStreak{0}; // network failures in a row, across jobs

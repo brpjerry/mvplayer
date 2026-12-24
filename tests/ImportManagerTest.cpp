@@ -1298,12 +1298,14 @@ private slots:
         QTest::addColumn<bool>("cardFirst"); // the lookup is past the card when the verdict comes
         QTest::addColumn<bool>("otherFits"); // the other upload is the track's outright
         QTest::addColumn<QString>("busy");
+        QTest::addColumn<bool>("found"); // the search returns the card's upload
         const QString listen = QStringLiteral("other.listen"), download = QStringLiteral("other.video");
-        QTest::newRow("accepted after the lookup saw the card, nothing else fits") << true << true << false << listen;
-        QTest::newRow("accepted before the lookup sees the card, nothing else fits") << true << false << false << listen;
-        QTest::newRow("accepted, and the other upload fits") << true << true << true << listen;
-        QTest::newRow("accepted during the other one's download") << true << true << true << download;
-        QTest::newRow("turned down before the lookup sees the card") << false << false << false << listen;
+        QTest::newRow("accepted after the lookup saw the card, nothing else fits") << true << true << false << listen << true;
+        QTest::newRow("accepted before the lookup sees the card, nothing else fits") << true << false << false << listen << true;
+        QTest::newRow("accepted, and the other upload fits") << true << true << true << listen << true;
+        QTest::newRow("accepted during the other one's download") << true << true << true << download << true;
+        QTest::newRow("accepted, and the search does not find it") << true << true << false << listen << false;
+        QTest::newRow("turned down before the lookup sees the card") << false << false << false << listen << true;
     }
     void verdictDuringALookup()
     {
@@ -1311,6 +1313,7 @@ private slots:
         QFETCH(bool, cardFirst);
         QFETCH(bool, otherFits);
         QFETCH(QString, busy);
+        QFETCH(bool, found);
         qputenv("MVPLAYER_NO_MUSICBRAINZ", "1");
         qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
         const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_NO_MUSICBRAINZ"); qunsetenv("MVPLAYER_MIN_TRACK_SECS"); });
@@ -1320,8 +1323,10 @@ private slots:
         QVERIFY(site.offer({card}, 392) && site.offer({other}, otherFits ? 392 : 523));
         // A fan's upload is never taken outright; the better title is looked at first.
         const QString good = QStringLiteral("Ann - Beta (Official Music Video)"), plain = QStringLiteral("Ann - Beta");
-        QVERIFY(site.list({{card, cardFirst ? good : plain, QStringLiteral("Fans"), false},
-                           {other, cardFirst ? plain : good, otherFits ? QStringLiteral("Ann") : QStringLiteral("Fans"), otherFits}}));
+        QVector<FakeSite::Upload> results{{other, cardFirst ? plain : good, otherFits ? QStringLiteral("Ann") : QStringLiteral("Fans"), otherFits}};
+        if (found)
+            results.prepend({card, cardFirst ? good : plain, QStringLiteral("Fans"), false});
+        QVERIFY(site.list(results));
         const QString beta = lib.music + QStringLiteral("/beta.flac");
         QVERIFY(writeFlac(beta, 392, QStringLiteral("Beta"), QStringLiteral("Ann"), QString()));
         ImportSettings settings = lib.settings();
@@ -1366,24 +1371,38 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(lib.logged(QStringLiteral("lookup")), 2, 30000);
         QVERIFY(lib.db->video(id) && lib.db->video(id)->review && !lib.videoOf(beta));
         QCOMPARE(lib.db->candidacies(t).size(), 1);
+        // (As the re-import it was: the card is looked at again, whatever the search returns, H8.)
+        QFile log(ImportManager::dataDir(lib.mv) + QStringLiteral("/import-log.jsonl"));
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        QByteArray last;
+        for (const QByteArray &line : log.readAll().split('\n')) {
+            if (line.contains("\"event\":\"lookup\""))
+                last = line;
+        }
+        QVERIFY2(last.contains("\"id\":\"card\""), last.constData());
     }
 
     // Bugs caught: 0, False positives: 0
     // A video replaced by hand while its track is looked up again: the chosen
     // one stays, whether the lookup finds nothing, another video or that the
-    // old one is still right, and nothing is left of the others.
+    // old one is still right, and nothing is left of the others. Also where
+    // the chosen one was in the library already, so that the one the lookup
+    // brings in gets the number the old one had.
     void replaceDuringALookup_data()
     {
         QTest::addColumn<bool>("otherFits");
         QTest::addColumn<QString>("busy");
-        QTest::newRow("nothing else fits") << false << QStringLiteral("other.listen");
-        QTest::newRow("another fits") << true << QStringLiteral("other.listen");
-        QTest::newRow("another is being downloaded") << true << QStringLiteral("other.video");
+        QTest::addColumn<bool>("inLibrary");
+        QTest::newRow("nothing else fits") << false << QStringLiteral("other.listen") << false;
+        QTest::newRow("another fits") << true << QStringLiteral("other.listen") << false;
+        QTest::newRow("another is being downloaded") << true << QStringLiteral("other.video") << false;
+        QTest::newRow("another is being downloaded, the chosen one is there") << true << QStringLiteral("other.video") << true;
     }
     void replaceDuringALookup()
     {
         QFETCH(bool, otherFits);
         QFETCH(QString, busy);
+        QFETCH(bool, inLibrary);
         qputenv("MVPLAYER_NO_MUSICBRAINZ", "1");
         qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
         const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_NO_MUSICBRAINZ"); qunsetenv("MVPLAYER_MIN_TRACK_SECS"); });
@@ -1399,6 +1418,7 @@ private slots:
         lib.importer->setSettings(settings);
         QVERIFY(lib.settle());
         lib.db->setRecording(lib.db->tracksByPath().value(beta).id, lib.db->newRecording()); // (or the scan gives it one midway through)
+        QVERIFY(!inLibrary || lib.giveMusicVideo(beta, chosen, 392, false) > 0);
         const qint64 old = lib.giveMusicVideo(beta, QStringLiteral("old"), 392, false);
         QVERIFY(old > 0);
 
@@ -1422,6 +1442,52 @@ private slots:
                 videos << file;
         }
         QCOMPARE(videos, QStringList{QDir(lib.mv).relativeFilePath(v->path)});
+    }
+
+    // Bugs caught: 0, False positives: 0
+    // A re-import finds another video for a track, and its result cannot be
+    // saved: the track has the video it had, with its file, nothing is left
+    // of the other one, and the track is looked up again when saving works.
+    void lookupThatIsNotSaved_data()
+    {
+        QTest::addColumn<QString>("broken");
+        QTest::newRow("the result") << QStringLiteral("BEFORE UPDATE OF state ON tracks WHEN NEW.state = 'done'");
+        QTest::newRow("what follows it") << QStringLiteral("BEFORE UPDATE OF reimport ON tracks WHEN NEW.reimport = 0");
+    }
+    void lookupThatIsNotSaved()
+    {
+        QFETCH(QString, broken);
+        qputenv("MVPLAYER_NO_MUSICBRAINZ", "1");
+        qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
+        const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_NO_MUSICBRAINZ"); qunsetenv("MVPLAYER_MIN_TRACK_SECS"); });
+        Library lib;
+        const FakeSite site(lib.tmp.filePath(QStringLiteral("site")));
+        const QString other = QStringLiteral("other");
+        QVERIFY(site.offer({other}, 392));
+        QVERIFY(site.list({{other, QStringLiteral("Ann - Beta (Official Music Video)"), QStringLiteral("Ann"), true}}));
+        const QString beta = lib.music + QStringLiteral("/beta.flac");
+        QVERIFY(writeFlac(beta, 392, QStringLiteral("Beta"), QStringLiteral("Ann"), QString()));
+        ImportSettings settings = lib.settings();
+        settings.skipStillImages = false;
+        lib.importer->setSettings(settings);
+        QVERIFY(lib.settle());
+        lib.db->setRecording(lib.db->tracksByPath().value(beta).id, lib.db->newRecording());
+        const qint64 old = lib.giveMusicVideo(beta, QStringLiteral("old"), 523, false); // (another song: it is to go)
+        QVERIFY(old > 0);
+
+        QVERIFY(lib.sql({QStringLiteral("CREATE TRIGGER broken %1 BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END").arg(broken)}));
+        QSignalSpy idle(lib.importer.get(), &ImportManager::idle);
+        QCOMPARE(lib.importer->reimportVideo(old), 1);
+        QVERIFY(idle.wait(60000));
+        const auto videoFiles = [&] { return lib.files().keys().filter(QStringLiteral(".mkv")); };
+        QVERIFY(lib.videoOf(beta) && lib.videoOf(beta)->id == old && lib.hasFile(old));
+        QCOMPARE(lib.db->allVideos().size(), 1);
+        QCOMPARE(videoFiles().size(), 1);
+
+        QVERIFY(lib.sql({QStringLiteral("DROP TRIGGER broken")}));
+        QVERIFY(lib.settle());
+        QVERIFY(lib.videoOf(beta) && lib.videoOf(beta)->ytId == other);
+        QCOMPARE(videoFiles().size(), 1);
     }
 
     // Bugs caught: 0, False positives: 0
