@@ -2760,7 +2760,7 @@ private slots:
     // leaves the one by the recording. A card that has only the other has it
     // by the recording from then on, and so do answers of the judge that
     // were left behind. Nothing else in the library changes, no file does,
-    // and the next opening finds nothing to do.
+    // and the next opening finds nothing to do. All of it is done, or none.
     void candidatesThatAreListedTwice()
     {
         qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
@@ -2791,6 +2791,13 @@ private slots:
                          QStringLiteral("INSERT INTO judge_advice (video_id, track_key, mode, model, keep, probability) VALUES (%1, %2, 'judge', 'one', 1, 0.6)")
                              .arg(twice).arg(-a.id)}));
         QCOMPARE(lib.db->candidates(twice).size(), 3);
+
+        // Where the last of it cannot be saved, none of it is.
+        const Library::Whole listed = lib.whole();
+        QVERIFY(lib.sql({QStringLiteral("CREATE TRIGGER broken BEFORE UPDATE ON judge_advice BEGIN SELECT RAISE(ABORT, 'database or disk is full'); END")}));
+        QVERIFY(lib.db->init(nullptr));
+        QVERIFY(lib.whole() == listed);
+        QVERIFY(lib.sql({QStringLiteral("DROP TRIGGER broken")}));
 
         QVERIFY(lib.db->init(nullptr));
         const auto keys = [&](qint64 video) {
