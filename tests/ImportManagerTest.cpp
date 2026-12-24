@@ -1759,6 +1759,49 @@ private slots:
     }
 
     // Bugs caught: 0, False positives: 0
+    // A card with the song's audio in its file is looked at again, and the
+    // judge is not sure of it: it stays as it is, and the audio is not put in
+    // once more.
+    void cardTheJudgeIsUnsureOf()
+    {
+        FakeJudge judge;
+        judge.picks = {QStringLiteral("card")};
+        judge.says = QStringLiteral("unsure");
+        qputenv("MVPLAYER_CLAUDE_API", QStringLiteral("http://127.0.0.1:%1").arg(judge.serverPort()).toUtf8());
+        qputenv("MVPLAYER_NO_MUSICBRAINZ", "1");
+        qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
+        const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_CLAUDE_API"); qunsetenv("MVPLAYER_NO_MUSICBRAINZ"); qunsetenv("MVPLAYER_MIN_TRACK_SECS"); });
+        Library lib;
+        const FakeSite site(lib.tmp.filePath(QStringLiteral("site")));
+        QFile key(lib.tmp.filePath(QStringLiteral("key")));
+        QVERIFY(key.open(QIODevice::WriteOnly) && key.write("sk-ant-test-00000000000000000000\n") > 0);
+        key.close();
+        QVERIFY(site.offer({QStringLiteral("card")}, 392));
+        const QString alpha = lib.music + QStringLiteral("/alpha.flac");
+        QVERIFY(writeFlac(alpha, 392, QStringLiteral("Alpha"), QStringLiteral("Ann"), QString()));
+        ImportSettings settings = lib.settings();
+        settings.judgeMode = QStringLiteral("judge");
+        settings.judgeKeyFile = key.fileName();
+        lib.importer->setSettings(settings);
+        QVERIFY(lib.settle());
+        const qint64 track = lib.db->tracksByPath().value(alpha).id;
+        lib.db->setRecording(track, lib.db->newRecording()); // (as above)
+        const qint64 id = lib.giveMusicVideo(alpha, QStringLiteral("card"), 392, true);
+        QVERIFY(id > 0 && lib.putUnderReview(id, alpha, 1));
+        const auto audio = [&] { return probed(lib.db->video(id)->path, QStringLiteral("stream=codec_name"), QStringLiteral("a")); };
+        QCOMPARE(audio(), QStringLiteral("flac opus"));
+
+        QSignalSpy idle(lib.importer.get(), &ImportManager::idle);
+        QCOMPARE(lib.importer->reimport({track}), 1);
+        QVERIFY(idle.wait(60000));
+        QVERIFY(!judge.images.isEmpty() && judge.images.last() > 0);
+        QVERIFY(lib.db->video(id) && lib.db->video(id)->review);
+        QCOMPARE(lib.db->candidateRows(id).size(), 1);
+        QCOMPARE(lib.db->candidateRows(id).first().stream, 1);
+        QCOMPARE(audio(), QStringLiteral("flac opus"));
+    }
+
+    // Bugs caught: 0, False positives: 0
     // An orphan deleted in the app and taken back (G11) is as it was: its
     // row, its files with what is kept beside them, and what is remembered
     // of its tracks, which have it again when their files are back.
@@ -2642,8 +2685,16 @@ private slots:
     // Another file of a song that has a card is looked up as well, and the
     // scan finds that it is the same recording meanwhile. The card has the
     // song as its candidate already: once, with its audio in the file once.
+    // And where the card was accepted before, both files have the video.
+    void fileJoinsItsRecordingDuringItsLookup_data()
+    {
+        QTest::addColumn<bool>("accepted");
+        QTest::newRow("the song has a card") << false;
+        QTest::newRow("the song has a video") << true;
+    }
     void fileJoinsItsRecordingDuringItsLookup()
     {
+        QFETCH(bool, accepted);
         qputenv("MVPLAYER_NO_MUSICBRAINZ", "1");
         qputenv("MVPLAYER_MIN_TRACK_SECS", "20");
         const auto unset = qScopeGuard([] { qunsetenv("MVPLAYER_NO_MUSICBRAINZ"); qunsetenv("MVPLAYER_MIN_TRACK_SECS"); });
@@ -2671,6 +2722,11 @@ private slots:
         const QString streams = audio();
         QCOMPARE(lib.db->candidateRows(before.id).size(), 1);
         QCOMPARE(lib.db->candidateRows(before.id).first().stream, 1);
+        if (accepted) {
+            lib.importer->approveVideo(before.id);
+            QVERIFY(QTest::qWaitFor([&] { return !lib.importer->settling(); }, 30000));
+            QVERIFY(lib.videoOf(first) && lib.videoOf(first)->given);
+        }
 
         QVERIFY(writeFlac(second, 392, QStringLiteral("Beta"), QStringLiteral("Ann"), QStringLiteral("Two")));
         QVERIFY(lib.settle());
@@ -2687,6 +2743,12 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(track(second).recording, track(first).recording, 30000);
         QVERIFY(site.release(QStringLiteral("other.listen")));
         QVERIFY(idle.wait(60000));
+        if (accepted) {
+            for (const QString &path : {first, second})
+                QVERIFY2(lib.videoOf(path) && lib.videoOf(path)->id == before.id && lib.videoOf(path)->given, qPrintable(path));
+            QVERIFY(lib.hasFile(before.id) && !lib.db->video(before.id)->review);
+            return;
+        }
         QCOMPARE(lib.db->candidateRows(before.id).size(), 1);
         QCOMPARE(lib.db->candidateRows(before.id).first().stream, 1);
         QCOMPARE(audio(), streams);

@@ -1748,18 +1748,15 @@ void Database::setTrackPending(qint64 trackId)
 
 QVector<TrackInfo> Database::unlinkOthers(qint64 videoId, const TrackInfo &keeper)
 {
-    QVector<TrackInfo> out;
-    const qint64 kept = currentKey(keeper);
-    for (const TrackInfo &t : tracksForVideo(videoId)) {
-        if (trackKey(t) != kept)
-            out << t;
-    }
+    QVector<TrackInfo> out = tracksForVideo(videoId);
     QSqlQuery q(conn());
     q.prepare(QStringLiteral("UPDATE tracks SET state = 'pending', video_id = NULL, message = ''"
                              " WHERE video_id = ? AND %1 != %2").arg(trackKeySql(), QLatin1String(kCurrentKeySql)));
     q.addBindValue(videoId);
     bindCurrentKey(q, trackKey(keeper));
     run(q);
+    for (const TrackInfo &still : tracksForVideo(videoId))
+        out.removeIf([&](const TrackInfo &t) { return t.id == still.id; });
     return out;
 }
 

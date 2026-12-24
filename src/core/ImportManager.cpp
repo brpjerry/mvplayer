@@ -1234,6 +1234,14 @@ void ImportManager::releaseCandidates(qint64 videoId, const QVector<Database::Ca
 bool ImportManager::addCandidate(const VideoInfo &video, const TrackInfo &track, const AudioAlign::Result &align,
                                  const ImportSettings &cfg, QString *error)
 {
+    // One whose audio is in the file already has it there once.
+    for (const Database::CandidateRow &c : m_db->candidateRows(video.id)) {
+        if (c.stream > 0 && c.trackKey == m_db->currentKey(track)) {
+            m_db->addCandidate(video.id, track, c.stream, qMax(align.likeness, 1e-6), c.audioDetail, c.spans);
+            emit videoChanged(video.id);
+            return true;
+        }
+    }
     int stream = 0;
     QString detail;
     QVector<AudioSpan> spans = songSpans(align);
