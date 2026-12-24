@@ -1980,7 +1980,7 @@ QT_QPA_PLATFORM=offscreen "$BUILD/mvplayer$EXE" --help >/dev/null
 
 # Windows' own media controls and the media keys (see
 # ci/media-controls-check.ps1), with a window on the runner's desktop.
-# Bugs caught: 0, False positives: 0
+# Bugs caught: 1, False positives: 0
 if [[ -n "$EXE" ]]; then
     echo "== the system's media controls"
     mkdir -p "$WORK/lib-media/P" "$WORK/mvlib-media"

@@ -9,10 +9,8 @@ IpcServer::IpcServer(const QString &name, Handler handler, QObject *parent)
     , m_handler(std::move(handler))
 {
     QLocalServer::removeServer(name);
-    if (!m_server.listen(name)) {
-        qWarning().noquote() << "ipc: cannot listen on" << name << m_server.errorString();
-        return;
-    }
+    // Before listen(): on Windows that takes a client who is waiting already,
+    // and says so at once.
     connect(&m_server, &QLocalServer::newConnection, this, [this] {
         while (QLocalSocket *sock = m_server.nextPendingConnection()) {
             connect(sock, &QLocalSocket::disconnected, sock, &QObject::deleteLater);
@@ -35,4 +33,6 @@ IpcServer::IpcServer(const QString &name, Handler handler, QObject *parent)
             });
         }
     });
+    if (!m_server.listen(name))
+        qWarning().noquote() << "ipc: cannot listen on" << name << m_server.errorString();
 }

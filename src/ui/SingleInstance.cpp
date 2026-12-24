@@ -46,10 +46,8 @@ SingleInstance::SingleInstance(const QString &name, QObject *parent)
     // Nobody answered on it (handOver was tried first), so whatever is
     // there is left from an instance that did not get to clean up.
     QLocalServer::removeServer(name);
-    if (!m_server.listen(name)) {
-        qWarning().noquote() << "single instance: cannot listen on" << name << m_server.errorString();
-        return;
-    }
+    // Before listen(): on Windows that takes a client who is waiting already,
+    // and says so at once.
     connect(&m_server, &QLocalServer::newConnection, this, [this] {
         while (QLocalSocket *sock = m_server.nextPendingConnection()) {
             connect(sock, &QLocalSocket::disconnected, sock, &QObject::deleteLater);
@@ -65,4 +63,6 @@ SingleInstance::SingleInstance(const QString &name, QObject *parent)
             });
         }
     });
+    if (!m_server.listen(name))
+        qWarning().noquote() << "single instance: cannot listen on" << name << m_server.errorString();
 }

@@ -53,7 +53,12 @@ try {
     $reader = New-Object System.IO.StreamReader $pipe
     $writer = New-Object System.IO.StreamWriter $pipe
     $writer.AutoFlush = $true
-    function Say($line) { $writer.Write("$line`n"); $reader.ReadLine() }
+    function Say($line) {
+        $writer.Write("$line`n")
+        $answer = $reader.ReadLineAsync()
+        if (-not $answer.Wait(30000)) { throw "the player does not answer: $line" }
+        $answer.Result
+    }
     function State { Say 'state' | ConvertFrom-Json }
 
     $manager = Await ($managerType::RequestAsync()) $managerType
