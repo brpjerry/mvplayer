@@ -3619,7 +3619,11 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
         const std::optional<TrackInfo> now = m_db->track(trackId);
         return now && now->videoId > 0 && (now->state == QLatin1String("done") || now->videoId != track.videoId);
     };
-    QVector<qint64> added;      // the videos this lookup brought in
+    struct Added {
+        qint64 id;
+        QString ytId; // (a video that goes leaves its number to the next one)
+    };
+    QVector<Added> added;       // the videos this lookup brought in, or its own that it kept
     QVector<VideoInfo> entered; // those under review it made the track a candidate of
 
     // Re-import: the video the track has is judged by today's rules like any
@@ -3661,17 +3665,18 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
 
     // What was brought in goes again when the lookup is cut short: half of
     // what a track could have is no use, and it looks again later. (Its own
-    // video stays, as it was before: in review, or not.)
+    // video stays, as it was before: in review, or not. So does one that is
+    // the video of a track by now.)
     const auto abandon = [&] {
-        for (qint64 id : std::as_const(added)) {
-            // (By its upload: a video that went meanwhile leaves its number to the next.)
-            const auto v = m_db->video(id);
-            if (!v || (prior && v->ytId == prior->ytId))
-                continue;
-            if (m_db->removeVideo(id))
-                clearAway(*v);
-        }
-        added.clear();
+        added.removeIf([&](const Added &a) {
+            const auto v = m_db->video(a.id);
+            if (!v || v->ytId != a.ytId)
+                return true; // gone already
+            if ((prior && a.ytId == prior->ytId) || !m_db->removeVideoWithoutTracks(a.id))
+                return false;
+            clearAway(*v);
+            return true;
+        });
         logVideos = QJsonArray();
     };
 
@@ -3688,9 +3693,14 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
             if (m_db->lacksVideo(prior->ytId))
                 clearAway(*prior); // (building its file can have brought it back)
         }
-        const std::optional<TrackInfo> now = m_db->track(trackId);
-        if (now && now->state == QLatin1String("done"))
-            m_db->clearTrackReimport(trackId);
+        std::optional<TrackInfo> now;
+        {
+            Database::Transaction atOnce(m_db); // (an Undo comes before it or after it)
+            now = m_db->track(trackId);
+            if (now && now->state == QLatin1String("done"))
+                m_db->clearTrackReimport(trackId);
+            atOnce.commit();
+        }
         const std::optional<VideoInfo> its = now ? m_db->video(now->videoId) : std::nullopt;
         const QString message = QStringLiteral("“%1” became its video while it was looked up").arg(its ? its->ytTitle : QString());
         st.finished = true;
@@ -5521,7 +5531,7 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
         logVideos.append(QJsonObject{{QStringLiteral("videoId"), videoId}, {QStringLiteral("id"), pick.c.id},
                                      {QStringLiteral("title"), pick.c.title}, {QStringLiteral("review"), review},
                                      {QStringLiteral("summary"), summary}});
-        added << videoId;
+        added.append({videoId, pick.c.id});
         if (review && adviceById.contains(pick.c.id)) {
             Database::Advice ad = adviceById.value(pick.c.id);
             ad.videoId = videoId;
@@ -5592,10 +5602,10 @@ void ImportManager::runJob(qint64 trackId, const ImportSettings &cfg)
                QStringLiteral("for your review (%1 %2): %3%4").arg(waiting).arg(waiting == 1 ? QStringLiteral("video") : QStringLiteral("videos"), firstSummary,
                                                                judgeSays.isEmpty() ? QString() : QStringLiteral(" — the judge: ") + judgeSays));
     }
-    for (qint64 id : std::as_const(added)) {
-        if (prior && id == prior->id)
-            emit videoChanged(id);
+    for (const Added &a : std::as_const(added)) {
+        if (prior && a.ytId == prior->ytId)
+            emit videoChanged(a.id);
         else
-            emit videoAdded(id);
+            emit videoAdded(a.id);
     }
 }
