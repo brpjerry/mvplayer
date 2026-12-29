@@ -33,6 +33,8 @@ qt_add_library(mvcore STATIC
     src/core/Muxer.h src/core/Muxer.cpp
     src/core/TalkCheck.h src/core/TalkCheck.cpp
     src/core/Subtitles.h src/core/Subtitles.cpp
+    src/core/SubtitleGenerator.h src/core/SubtitleGenerator.cpp
+    src/core/SubtitleCodex.h src/core/SubtitleCodex.cpp
     src/core/MusicBrainz.h src/core/MusicBrainz.cpp
     src/core/AcoustID.h src/core/AcoustID.cpp
     src/core/ArtistChannels.h src/core/ArtistChannels.cpp
