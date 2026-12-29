@@ -4,6 +4,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QHash>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QVector>
 #include <QXmlStreamReader>
@@ -299,10 +300,13 @@ QStringList sidecars(const QString &videoPath)
     const QString stem = fi.completeBaseName() + QLatin1Char('.');
     QStringList out;
     // Not a name filter: titles hold brackets, which those read as sets.
+    // The generation record belongs to the subtitle through deletion and Undo.
+    static const QRegularExpression record(R"(^[a-zA-Z]{2,3}(?:-[a-zA-Z0-9]{1,8}){0,3}-x-astra\.json$)");
     const QFileInfoList entries = fi.absoluteDir().entryInfoList(QDir::Files);
     for (const QFileInfo &e : entries) {
         const QString name = e.fileName();
-        if (name.startsWith(stem) && (name.endsWith(QLatin1String(".srt")) || name.endsWith(QLatin1String(".ass"))))
+        if (name.startsWith(stem) && (name.endsWith(QLatin1String(".srt")) || name.endsWith(QLatin1String(".ass"))
+                                      || record.match(name.mid(stem.size())).hasMatch()))
             out << e.absoluteFilePath();
     }
     return out;

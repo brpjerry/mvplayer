@@ -96,6 +96,9 @@ assert abs(gain - 3.0) < 0.2, f"gain {gain}"
 print("alignment ok")
 PY
 
+echo "== generate subtitles"
+python3 "$(dirname "$0")/subtitle-check.py" "$BUILD/mvplayer-import$EXE" "$WORK"
+
 echo "== align: another master"
 # The upload of a song is often not the album master: quieter, with the
 # treble rolled off, of inverted polarity, and a few milliseconds longer over

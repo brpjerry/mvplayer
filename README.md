@@ -182,6 +182,62 @@ switches them off. The outline and the drop shadow of plain subtitles are
 set in Settings. Headless: `--subtitles en,ja`, with `--fetch-subtitles`
 for existing videos.
 
+### Generate subtitles for one video (command-line prototype)
+
+Run this on a finished video. It works separately from importing and the
+judge. You'll need FFmpeg and a local Codex CLI signed in with ChatGPT
+(`codex login`) with access to GPT-6.3-Astra. The prototype targets the
+app-server protocol in Codex 0.180.0. Check your account and version with
+`codex login status` and `codex --version`.
+
+```sh
+# Listen to the first audio stream and show the original above the English translation.
+mvplayer-import generate-subtitles "Song.mkv" --translate-to en --bilingual
+
+# Also research the song, sample frames for visible lyrics and add pronunciation.
+mvplayer-import generate-subtitles "Song.mkv" --research --frames --romanize --bilingual
+
+# Translate existing video captions, keeping their timing. Only text goes to Codex.
+mvplayer-import generate-subtitles "Song.mkv" --lyrics "Song.ja.srt" --bilingual
+
+# A timed lyric file for the album recording. Match it to the video locally.
+mvplayer-import generate-subtitles "Song.mkv" --track "Track.flac" --lyrics "Track.lrc"
+
+# With a translation of your own the whole job runs offline.
+mvplayer-import generate-subtitles "Song.mkv" --lyrics "Song.ja.srt" --translation "English.txt" --bilingual
+```
+
+These are alternatives. Each writes a UTF-8 `Song.en-x-astra.srt` beside
+the video and a matching JSON file with the original lines, translations,
+timings, uncertainty flags and any research links. Move both files before
+trying another version in the same language. Uploader subtitles remain in
+place. Reopen the video to load new subtitles. If several match, mpv
+chooses among them. The player has no track picker yet.
+
+**What leaves your computer.** Codex uses your plan and sends the song's
+title, artist and album when available, plus either the timed text or a
+mono copy of the selected soundtrack and any plain-text reference. Choose
+`--audio-stream 1` for the second audio stream. With `--frames`, up to
+12 stills go with the audio. With `--research`, a separate Codex request
+uses live web search with just the song metadata to find release context
+and related sources. Supply missing tags with `--artist` and `--title`.
+Check the links before relying on the results. Web pages are never used
+as an automatic source of full lyrics. The transcription request has search
+disabled. Only supply material you can share.
+
+Use UTF-8 files. A plain `.txt` transcription guides listening. Simple
+`.srt` or `.lrc` files supply the timings directly. LRC lines end at the
+next timestamp or after eight seconds, whichever comes first. With
+`--track`, the times refer to that recording and only the parts aligned
+to the video are kept. Omitting `--lyrics` with `--track` reads its
+embedded lyrics. For `--translation`, give one nonempty line per timed
+cue in chronological order, including repeated lines, before alignment.
+
+The prototype handles files up to 20 minutes long and one vocal line at
+a time. It rejects overlapping or invalid timings. Check singing, cuts,
+translations and approximate line boundaries by ear. See
+`mvplayer-import generate-subtitles --help` for all options.
+
 ## How importing works
 
 The rules, every one of them, are drawn as decision trees in

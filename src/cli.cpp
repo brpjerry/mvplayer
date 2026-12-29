@@ -22,6 +22,7 @@
 #include "core/Muxer.h"
 #include "core/MusicBrainz.h"
 #include "core/Subtitles.h"
+#include "core/SubtitleGenerator.h"
 #include "core/LibraryScanner.h"
 #include "core/TagReader.h"
 #include "core/TagWriter.h"
@@ -49,6 +50,65 @@ static void logToStderr(QtMsgType type, const QMessageLogContext &, const QStrin
     std::fprintf(stderr, "%s%s\n", tag, consoleText(msg).constData());
 }
 
+static int generateSubtitles(QStringList args, QTextStream &out)
+{
+    args.removeFirst(); // handle --help and the subcommand's options independently
+    QCommandLineParser parser;
+    parser.setApplicationDescription("Generate subtitles for one local video. Sends audio or supplied lines to "
+                                     "Codex using its ChatGPT account unless --translation is supplied.");
+    parser.addHelpOption();
+    parser.addPositionalArgument("video", "Local music video.");
+    parser.addOptions({
+        {"provider", "Subtitle provider (codex).", "name", "codex"},
+        {"translate-to", "Target language code.", "language", "en"},
+        {"audio-stream", "Audio stream index, starting at zero.", "index", "0"},
+        {"lyrics", "Local timed lyrics (.srt or .lrc) or transcription reference (.txt).", "file"},
+        {"track", "Source recording for track-relative lyrics. Reads lyric tags if --lyrics is absent.", "file"},
+        {"translation", "Offline translation, one line per timed lyric.", "file"},
+        {"bilingual", "Show original lines above translations."},
+        {"romanize", "Include Latin-script pronunciation."},
+        {"research", "Use Codex web search for song context and source links using artist, title and album."},
+        {"title", "Override the song title.", "name"},
+        {"artist", "Override the artist.", "name"},
+        {"frames", "Include up to twelve video frames with the audio."},
+    });
+    parser.process(args);
+    const auto files = parser.positionalArguments();
+    if (files.size() != 1) parser.showHelp(1);
+    bool ok;
+    SubtitleGenerator::Options o;
+    o.stream = parser.value("audio-stream").toInt(&ok);
+    if (!ok || parser.value("provider") != "codex") {
+        out << "error: expected an integer audio stream and provider codex" << Qt::endl;
+        return 1;
+    }
+    o.video = QFileInfo(files.first()).absoluteFilePath();
+    o.target = parser.value("translate-to");
+    for (const QString key : {"lyrics", "track", "translation"}) {
+        if (parser.isSet(key) && parser.value(key).isEmpty()) {
+            out << "error: missing path for --" << key << Qt::endl;
+            return 1;
+        }
+    }
+    o.lyrics = parser.value("lyrics");
+    if (parser.isSet("track")) o.track = QFileInfo(parser.value("track")).absoluteFilePath();
+    o.translation = parser.value("translation");
+    o.title = parser.value("title");
+    o.artist = parser.value("artist");
+    o.bilingual = parser.isSet("bilingual");
+    o.romanize = parser.isSet("romanize");
+    o.research = parser.isSet("research");
+    o.frames = parser.isSet("frames");
+    QString error;
+    const auto file = SubtitleGenerator::generate(o, &error);
+    if (file.isEmpty()) {
+        out << "error: " << error << Qt::endl;
+        return 1;
+    }
+    out << file << Qt::endl;
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     initConsole();
@@ -56,6 +116,8 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     QCoreApplication::setApplicationName(QStringLiteral("mvplayer-import"));
     QTextStream out(stdout);
+    if (app.arguments().value(1) == "generate-subtitles")
+        return generateSubtitles(app.arguments(), out);
 
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("Builds a music video library from an audio library."));
@@ -103,7 +165,7 @@ int main(int argc, char **argv)
         {QStringLiteral("reimport-before"), QStringLiteral("Likewise every track with a video whose last lookup was before this time (ISO 8601, e.g. 2026-10-05T16:35 or 2026-10-05)."), QStringLiteral("time")},
         {QStringLiteral("lookup-album"), QStringLiteral("Look an album of the music library up wherever its files are, as <album artist>/<album> (repeatable)."), QStringLiteral("album")},
     });
-    parser.addPositionalArgument(QStringLiteral("command"), QStringLiteral("Optional: align <track> <video> | mux <track> <video> <out.mkv> | check-video <video> [keyframes] | same-recording <file> <file> | same-version <track title> <album> <video title> [own] | check-cookies [video id] | convert-subs <file.srv3> <out without extension> | talk-check <file>... | rank-check <track title> <artist> <video title> <channel> [verified] | artist-channels <artist> | music-videos <file> | tags <file> [KEY=value ...] [PICTURE=<image>]"));
+    parser.addPositionalArgument(QStringLiteral("command"), QStringLiteral("Optional: generate-subtitles <video> (see generate-subtitles --help) | align <track> <video> | mux <track> <video> <out.mkv> | check-video <video> [keyframes] | same-recording <file> <file> | same-version <track title> <album> <video title> [own] | check-cookies [video id] | convert-subs <file.srv3> <out without extension> | talk-check <file>... | rank-check <track title> <artist> <video title> <channel> [verified] | artist-channels <artist> | music-videos <file> | tags <file> [KEY=value ...] [PICTURE=<image>]"));
     parser.process(app);
 
     const QString authFile = parser.isSet(QStringLiteral("chatgpt-auth-file"))
