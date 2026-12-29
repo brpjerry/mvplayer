@@ -56,6 +56,22 @@ run(*offline, "--translate-to", "fr", success=False)
 run(*offline, "--translate-to", "../bad", success=False)
 assert not video.with_suffix(".fr-x-astra.srt").exists()
 
+# Bugs caught: 1, False positives: 0
+# Keep punctuation and line breaks in Vorbis lyric tags and read the
+# song identity from the stream. Ignore the BOM and neutralize SRT markup.
+track = root / "tagged.opus"
+subprocess.run(["ffmpeg", "-v", "error", "-i", work / "track.flac", "-metadata",
+                "lyrics=[00:05]Una;\n[00:08]Dos\n[00:10]", "-metadata", "artist=Sample",
+                "-metadata", "title=Example", "-c:a", "libopus", track], check=True, timeout=30)
+translation.write_bytes(b"\xef\xbb\xbfOne\r\n{\\i1}<b>Two</b>\r\n")
+run("--track", track, "--translation", translation, "--bilingual", "--translate-to", "pt-BR")
+data = json.loads(video.with_suffix(".pt-BR-x-astra.json").read_bytes())
+assert data["song"] == {"title": "Example", "artist": "Sample"}
+assert [c["original"] for c in data["cues"]] == ["Una;", "Dos"]
+assert data["cues"][0]["translation"] == "One"
+rendered = video.with_suffix(".pt-BR-x-astra.srt").read_text(encoding="utf-8")
+assert "Two" in rendered and not any(char in rendered for char in "{\\<")
+
 if os.name == "nt":
     sys.exit(0)  # PATH stand-in below uses a shebang.
 

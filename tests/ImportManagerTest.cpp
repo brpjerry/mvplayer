@@ -3,6 +3,7 @@
 #include "core/ImportManager.h"
 #include "core/Judge.h"
 #include "core/LibraryScanner.h"
+#include "core/Subtitles.h"
 #include "core/Util.h"
 
 #include <QtTest>
@@ -620,6 +621,22 @@ class ImportManagerTest : public QObject
     }
 
 private slots:
+    // Bugs caught: 0, False positives: 0
+    // Deletion and Undo take the generated record with its SRT and
+    // leave unrelated JSON beside the video.
+    void generatedSidecars()
+    {
+        QTemporaryDir dir;
+        const QString base = dir.filePath(QStringLiteral("Test [video]"));
+        const QString generated = base + QStringLiteral(".pt-BR-x-astra");
+        const QString srt = generated + QStringLiteral(".srt"), record = generated + QStringLiteral(".json");
+        for (const auto &path : {srt, record, base + QStringLiteral(".json"), base + QStringLiteral(".pt-BR.json")})
+            QVERIFY(QFile(path).open(QIODevice::WriteOnly));
+        const auto files = Subtitles::sidecars(base + QStringLiteral(".mkv"));
+        QCOMPARE(files.size(), 2);
+        QVERIFY(files.contains(srt) && files.contains(record));
+    }
+
     // Bugs caught: 0, False positives: 0
     // A drive that is not mounted: its folder is missing, or an empty mount
     // point. Neither says that its tracks are gone, and no video goes.

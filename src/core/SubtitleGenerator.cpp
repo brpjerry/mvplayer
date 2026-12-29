@@ -35,7 +35,7 @@ QString readText(const QString &path, QString *error)
 {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly) || file.size() > 256 * 1024) {
-        *error = "Cannot read lyric file (maximum 256 KiB): " + path;
+        *error = "Cannot read text file (maximum 256 KiB): " + path;
         return {};
     }
     const auto text = QString::fromUtf8(file.readAll()).remove('\r').trimmed();
@@ -123,7 +123,7 @@ QList<Cue> parseLrc(const QString &text, int duration)
     return cues;
 }
 
-QList<Cue> alignLyrics(const QList<Cue> &cues, const Options &o, QString *error)
+QList<Cue> alignLyrics(const QList<Cue> &cues, const Options &o, int duration, QString *error)
 {
     std::vector<int16_t> track, video;
     if (!AudioAlign::decodeMono(o.track, &track, nullptr, error)
@@ -136,7 +136,7 @@ QList<Cue> alignLyrics(const QList<Cue> &cues, const Options &o, QString *error)
         // skip it entirely or repeat it in another part of the video.
         for (auto cue : cues) {
             cue.start = qMax(ms(seg.mvStart), cue.start + ms(seg.lag));
-            cue.end = qMin(ms(seg.mvEnd), cue.end + ms(seg.lag));
+            cue.end = std::min({duration, ms(seg.mvEnd), cue.end + ms(seg.lag)});
             if (cue.end > cue.start) aligned << cue;
         }
     }
@@ -213,7 +213,7 @@ bool askAstra(const Options &o, const QString &dir, const QJsonObject &song, con
         }
         input.append(QJsonObject{{"type", "localAudio"}, {"path", wav}});
         if (o.frames) {
-            instructions += "Use visible lyrics in the sampled frames to check spelling.";
+            instructions += " Use visible lyrics in the sampled frames to check spelling.";
             const double step = duration / 12000.0;
             const auto frames = runProcess("ffmpeg", {"-v", "error", "-nostdin", "-i", o.video,
                 "-an", "-vf", QString("fps=1/%1:start_time=0,scale=960:-2").arg(step, 0, 'f', 4),
@@ -281,16 +281,21 @@ bool saveNew(const QString &path, const QByteArray &data, QString *error)
     return true;
 }
 
-int probe(const QString &video, int stream, QJsonObject &song, QString *error)
+int probe(const QString &video, int stream, QJsonObject &song, QString *error, bool track = false)
 {
     const auto r = runProcess("ffprobe", {"-v", "error", "-select_streams", QString("a:%1").arg(stream),
-        "-show_entries", "stream=index:format=duration:format_tags=artist,title,album", "-of", "json", video},
+        "-show_entries", "stream=index:stream_tags=artist,title,album:format=duration:format_tags=artist,title,album", "-of", "json", video},
         {.timeoutMs = 30000});
     const auto root = QJsonDocument::fromJson(r.out).object();
     const auto format = root.value("format").toObject();
-    const auto tags = format.value("tags").toObject();
-    for (auto it = tags.begin(); it != tags.end(); ++it)
-        song.insert(it.key().toLower(), it.value().toString().simplified().left(256));
+    auto readTags = [&](const QJsonObject &tags) {
+        for (auto it = tags.begin(); it != tags.end(); ++it)
+            song.insert(it.key().toLower(), it.value().toString().simplified().left(256));
+    };
+    // Vorbis comments live on the stream. An MKV stream title on the
+    // other hand is often just "Library audio" or "YouTube audio".
+    if (track) readTags(root.value("streams").toArray().at(0).toObject().value("tags").toObject());
+    readTags(format.value("tags").toObject());
     const auto seconds = format.value("duration").toString().toDouble();
     if (!r.ok() || root.value("streams").toArray().isEmpty() || !(seconds > 0 && seconds <= 1200)) {
         *error = "Expected a readable audio stream in a file up to 20 minutes long: " + video;
@@ -325,14 +330,13 @@ QString generate(const Options &o, QString *error)
     QString kind = QFileInfo(o.lyrics).suffix().toLower();
     if (!o.track.isEmpty()) {
         if (!QFileInfo(o.track).isFile()) return fail("Select a local library track.");
-        sourceDuration = probe(o.track, 0, song, error);
+        sourceDuration = probe(o.track, 0, song, error, true);
         if (!error->isEmpty()) return {};
         if (o.lyrics.isEmpty()) {
             TrackInfo track;
             track.path = o.track;
-            if (!TagReader::read(track)) return fail("Cannot read library track tags.");
-            lyrics = track.tags.value("LYRICS").toString();
-            if (lyrics.isEmpty()) lyrics = track.tags.value("UNSYNCEDLYRICS").toString();
+            if (!TagReader::read(track, &lyrics)) return fail("Cannot read library track tags.");
+            if (lyrics.toUtf8().size() > 256 * 1024) return fail("Embedded lyrics exceed 256 KiB.");
             if (lyrics.trimmed().isEmpty()) return fail("No embedded lyrics. Specify --lyrics.");
             kind = lyrics.contains(QRegularExpression(R"(\[\d+:\d\d)")) ? "lrc" : "txt";
         }
@@ -365,7 +369,7 @@ QString generate(const Options &o, QString *error)
         }
     }
     if (timed && !o.track.isEmpty()) {
-        cues = alignLyrics(cues, o, error);
+        cues = alignLyrics(cues, o, duration, error);
         if (!error->isEmpty() || !validTimes(cues, duration, error)) return {};
     }
     if (o.translation.isEmpty()) {

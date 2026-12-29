@@ -67,7 +67,7 @@ const QStringList &TagReader::audioExtensions()
     return exts;
 }
 
-bool TagReader::read(TrackInfo &out)
+bool TagReader::read(TrackInfo &out, QString *lyrics)
 {
 #ifdef Q_OS_WIN
     // The 8-bit form of a Windows path cannot hold every file name.
@@ -80,6 +80,17 @@ bool TagReader::read(TrackInfo &out)
         return false;
 
     const TagLib::PropertyMap props = f.properties();
+    if (lyrics) {
+        lyrics->clear();
+        for (const char *key : {"LYRICS", "UNSYNCEDLYRICS"}) {
+            QStringList lines;
+            const auto values = props.value(key);
+            for (const auto &value : values)
+                lines << toQ(value);
+            *lyrics = lines.join(QLatin1Char('\n')).trimmed();
+            if (!lyrics->isEmpty()) break;
+        }
+    }
     QJsonObject tags;
     for (auto it = props.begin(); it != props.end(); ++it) {
         const QString value = joinValues(it->second);

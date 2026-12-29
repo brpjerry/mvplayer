@@ -9,6 +9,7 @@ const QStringList &audioExtensions();
 
 // Fills the tag and stream fields of `out` from the file at out.path.
 // Returns false when the file is not readable audio.
-bool read(TrackInfo &out);
+// Optionally keep lyric punctuation and line breaks before multi-value normalization.
+bool read(TrackInfo &out, QString *lyrics = nullptr);
 
 } // namespace TagReader
